@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "rocq": {
+      "command": "bash",
+      "args": ["-c", "cd proof && exec rocq-mcp-evolve"],
+      "type": "stdio",
+      "env": {
+        "ROCQ_STEP_TIMEOUT": "300",
+        "ROCQ_QED_TIMEOUT": "600",
+        "ROCQ_RENDER": "compact"
+      }
+    }
+  }
+}

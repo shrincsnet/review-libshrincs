@@ -1,0 +1,7 @@
+# For editors and rocq-mcp only. proof/dune declares the Shrincs theory
+# and builds its objects under _build/default/proof. Build @proof/prove
+# from the repository root before opening proof files in an editor.
+
+-Q ../_build/default/proof Shrincs
+
+-arg -w -arg -deprecated-from-Coq,-notation-overridden,-ambiguous-paths,-notation-incompatible-format
