@@ -30,6 +30,8 @@ The build uses three Dune files under one `dune-project`. The root [dune](dune) 
 
 `dune build @proof/audit` checks source registration, proof gaps, declared assumptions, both public statement pins, their assumption cones and the public import boundary. Its trust surface report is `_build/default/proof/audit-report.txt`. The project declares no assumption. The cone holds only principles inherited from the proof libraries, recorded in [proof/audit/allowed.txt](proof/audit/allowed.txt). `dune build @proof/audit-test` runs the audit regressions and is included in `dune test` and `dune build @check`.
 
+The review write-up in `docs/SSPROVE_SECURITY_REVIEW.tex` describes an earlier commit of the proofs. For the current trusted base, use `dune build @proof/audit` and [proof/audit/allowed.txt](proof/audit/allowed.txt). The older `nix develop .#ssprove` and `make audit` commands, `proof/ssprove/axioms.v` and its admitted real-analysis lemma no longer exist.
+
 To regenerate the reference vectors, run `python3 test/spec/gen_vectors.py --shrincs-bip ../shrincs-bip -o test/spec/vectors/wots_c.kat`. The generated case count must match the static target list in `test/dune`.
 
 SHA-256 is defined by the FIPS 180-4 transcription in `proof/sha256.v`. The proofs in `proof/internal/vst/sha256/` establish that `src/sha256.c` implements that definition.
