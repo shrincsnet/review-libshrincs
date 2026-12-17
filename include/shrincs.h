@@ -13,7 +13,7 @@
 /* WOTS+C (grinding / constant-sum Winternitz) as used for the SHRINCS stateful (FXMSS) leaf:
    n = 16, w = 16, chain_count = 32.  Instead of a Winternitz checksum, signing grinds a 16-bit
    counter until the 32-byte message digest maps to chain_count base-w digits whose sum equals a
-   fixed target (240 = floor(32 * 15 / 2)); the counter is prepended to the signature.  Every
+   fixed target (240 = floor(32 * 15 / 2)); the 16-bit big-endian counter is prepended to the signature.  Every
    tweakable hash is SHA-256 truncated to 16 bytes over pk_seed || zeros(48) || ADRS || M.
 
    The three functions below are wots_c_pubkey_gen, wots_c_sign and wots_c_pubkey_from_sig of
@@ -21,13 +21,18 @@
    parameters after it, in the reference's order and under the reference's names.
 
    WOTS+C is a one-time signature scheme: every (sk_seed, pk_seed, node_height, node_index)
-   tuple may shrincs_wots_c_sign at most one message. */
+   tuple may shrincs_wots_c_sign at most once, whatever the message.  A leaf consumed by
+   any build of this library, including an earlier build with a different H_grind padding,
+   is spent and must never sign again, not even the same message: keys do not depend on the
+   grind padding, so the same leaf exists under both builds, and signing once with each
+   reveals chain values at two different constant-sum index vectors.  When upgrading across
+   a padding change, unchanged keys do not make a retry safe. */
 
 #define SHRINCS_WOTS_SK_SEED_BYTES 16
 #define SHRINCS_WOTS_PK_SEED_BYTES 16
 #define SHRINCS_WOTS_MSG_BYTES     32  /* message digest (H_msg_sf output) */
 #define SHRINCS_WOTS_PK_BYTES      16  /* T_sf hash of the chain tips (= n) */
-#define SHRINCS_WOTS_SIG_BYTES     514 /* 2-byte counter + chain_count * n = 2 + 32*16 */
+#define SHRINCS_WOTS_SIG_BYTES     514 /* 2-byte big-endian counter + chain_count * n = 2 + 32*16 */
 
 enum shrincs_status {
     SHRINCS_OK = 0,
@@ -54,7 +59,7 @@ void shrincs_wots_c_pubkey_gen(uint8_t pk[static restrict SHRINCS_WOTS_PK_BYTES]
                                uint8_t tree_depth);
 
 /* WOTS+C signing: grind for the smallest constant-sum counter, then iterate each chain secret
-   up to its index; the 16-bit counter is prepended to the signature.  Returns SHRINCS_OK,
+   up to its index; the 16-bit big-endian counter is prepended to the signature.  Returns SHRINCS_OK,
    or SHRINCS_SIGN_FAILED if grinding is exhausted, in which case signature is
    unspecified. */
 int shrincs_wots_c_sign(uint8_t signature[static restrict SHRINCS_WOTS_SIG_BYTES],
@@ -66,7 +71,7 @@ int shrincs_wots_c_sign(uint8_t signature[static restrict SHRINCS_WOTS_SIG_BYTES
                         bool tree_balanced,
                         uint8_t tree_depth);
 
-/* WOTS+C public key from a signature.  Reads the counter from the head of signature, returns
+/* WOTS+C public key from a signature.  Reads the big-endian counter from the head of signature, returns
    SHRINCS_VERIFY_FAILED unless the digest is constant-sum, else completes the chains and
    T_sf-compresses to the 16-byte public key the signature commits to and returns
    SHRINCS_OK.  The caller compares pk with the expected public key.  On
