@@ -17,6 +17,10 @@ void *shrincs_memcpy(void *dst, const void *src, size_t n);
 /* Byte fill. In-tree replacement for libc memset, so VST can discharge it from a real proof body. */
 void *shrincs_memset(void *dst, int byte, size_t n);
 
+/* Erase n bytes at dst in a way the compiler may not optimise away. Use on stack buffers that
+   held secret material just before they go out of scope. */
+void shrincs_secure_zero(void *dst, size_t n);
+
 /* Trap on contract violation. Triggered by SHRINCS_ASSERT; does not return. Uses __builtin_trap
    (defined-behavior abort on GCC, Clang and CompCert) with a trailing infinite loop as a
    fallback if the compiler ever fails to mark it noreturn. Unreachable from VST-proven code:

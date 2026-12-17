@@ -60,6 +60,7 @@
 #include <stdint.h>
 
 #include "sha256.h"
+#include "util.h"
 
 /* ================================================================== */
 /* The standard's two constant tables, each written once. Macros, not
@@ -395,4 +396,7 @@ void shrincs_sha256(uint8_t out[restrict 32], const uint8_t *restrict in, size_t
     for (i = 0; i < 8; i++) {
         store_be32(out + (4 * i), H[i]);
     }
+
+    /* The tail may hold the last bytes of a secret input; erase it. */
+    shrincs_secure_zero(tail, sizeof tail);
 }

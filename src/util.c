@@ -26,6 +26,14 @@ void *shrincs_memset(void *dst, int byte, size_t n)
     return dst;
 }
 
+void shrincs_secure_zero(void *dst, size_t n)
+{
+    volatile uint8_t *d = (volatile uint8_t *)dst;
+    for (size_t i = 0; i < n; i++) {
+        d[i] = 0;
+    }
+}
+
 void shrincs_panic(void)
 {
 #ifndef __COMPCERT__
