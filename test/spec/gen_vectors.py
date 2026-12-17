@@ -99,16 +99,23 @@ def render_output(value):
     return render(value)
 
 
-# The two leaf positions every signer-side function is run at. Together they
-# take each address field to both ends of its range and both tree shapes.
+# The leaf positions every signer-side function is run at. The first two take
+# each address field to both ends of its range. The others decouple the tree
+# shape flag from index, height and depth, give height and depth different
+# values, and use an index whose bytes change under byte reversal.
 LEAVES = [
     ("low", 0, 0, False, 0),
     ("high", 255, 2**64 - 1, True, 255),
+    ("flag_only", 0, 0, True, 0),
+    ("flag_clear_max", 255, 2**64 - 1, False, 255),
+    ("asymmetric", 245, 1, False, 10),
+    ("index_bytes", 3, 0x0102030405060708, True, 77),
 ]
 
 
 def generate(s):
     w = Writer()
+    counters = []
 
     for label, b, outlen in [("a", 4, 32), ("b", 13, 2), ("c", 1, 24), ("d", 8, 4), ("e", 7, 5)]:
         x = stretch("base_2b" + label, s.ceildiv(outlen * b, 8))
@@ -149,6 +156,7 @@ def generate(s):
         grinded = s.wots_c_grind_to_constant_sum(pk_seed, digest, height, index)
         assert grinded is not None
         counter, indexes = grinded
+        counters.append(counter)
         w.case("wots_c_grind_to_constant_sum",
                [("pk_seed", pk_seed), ("message_digest", digest)] + anchor, grinded)
         w.case("wots_c_map_digest",
@@ -178,6 +186,12 @@ def generate(s):
         w.case("wots_c_pubkey_from_sig",
                [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
                None)
+
+    # The vectors must be able to tell swapped, reversed or truncated inputs apart.
+    assert any(height != depth for _, height, _, _, depth in LEAVES)
+    assert any(int.from_bytes(index.to_bytes(8, "big")[::-1], "big") != index
+               for _, _, index, _, _ in LEAVES)
+    assert any(counter > 255 for counter in counters)
 
     return w
 
