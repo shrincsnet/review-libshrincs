@@ -12,9 +12,12 @@
 
 /* WOTS+C (grinding / constant-sum Winternitz) as used for the SHRINCS stateful (FXMSS) leaf:
    n = 16, w = 16, chain_count = 32.  Instead of a Winternitz checksum, signing grinds a 16-bit
-   counter until the 32-byte message digest maps to chain_count base-w digits whose sum equals a
-   fixed target (240 = floor(32 * 15 / 2)); the counter is prepended to the signature.  Every
-   tweakable hash is SHA-256 truncated to 16 bytes over pk_seed || zeros(48) || ADRS || M.
+   counter until H_grind of the 32-byte message digest yields chain_count base-w digits whose sum
+   equals a fixed target (240 = floor(32 * 15 / 2)); the counter is prepended to the signature.
+   F, T_sf and the PRF are SHA-256 truncated to 16 bytes over pk_seed || zeros(48) || ADRS || M.
+   H_grind is SHA-256 truncated to 16 bytes over pk_seed || zeros(48) || ADRS[0..10) || digest ||
+   zeros(4) || counter, where counter is 2 bytes; only the first 10 bytes of ADRS are hashed.  The
+   chain indexes are the base-16 digits of H_grind's 16-byte output, not of the digest itself.
 
    The three functions below are wots_c_pubkey_gen, wots_c_sign and wots_c_pubkey_from_sig of
    shrincs-bip/impl/shrincs.py, with the result as the first parameter and the reference's
