@@ -108,6 +108,16 @@ From Shrincs Require Import spec internal.hidden.
 From Shrincs Require Export internal.hidden.
 Import Shrincs.internal.hidden.
 Export Shrincs.internal.hidden.
+Require Import(notations)Shrincs.internal.x.
+Require Import (notations)Shrincs.internal.x.
+Require Import(notations) Shrincs.internal.x.
+Require Import -(notations)Shrincs.internal.x.
+Require Import-(notations)Shrincs.internal.x.
+Require Export(notations)Shrincs.internal.x.
+From Shrincs Require Import(notations)internal.x.
+Import(notations)Shrincs.internal.x.
+} Require Import Shrincs.internal.hidden.
+- Require Import Shrincs.internal.hidden.
 EOF
 
 cat > "$temporary/internal_import.v" <<'EOF'
@@ -135,6 +145,38 @@ Definition multiline_text := "From Shrincs
 Require Import internal.hidden.".
 EOF
 awk -v forbid_internal=1 -f audit/declarations.awk "$temporary/public_imports.v"
+
+# Commands written after a bullet or brace, and Variable/Context, are still seen.
+while IFS= read -r line; do
+  printf '%s\n' "$line" > "$temporary/marker.v"
+  expect_rejected awk -f audit/declarations.awk "$temporary/marker.v"
+  grep -q 'assumption declared:' "$temporary/rejected.out"
+done <<'EOF'
+} Axiom H : False.
+- Parameter p : nat.
++ Hypothesis h : False.
+* Axiom a : False.
+-- Local Axiom a : False.
+1: { Axiom H : False.
+} } Axiom H : False.
+}Axiom H : False.
+Variable x : nat.
+Variables x y : nat.
+Context (x : nat).
+Context(x : nat).
+Context `{H : nat}.
+EOF
+
+# Ordinary bullets and braces in a proof are not flagged.
+cat > "$temporary/bullets.v" <<'EOF'
+Lemma both : True /\ True.
+Proof.
+  split.
+  - exact I.
+  - { exact I. }
+Qed.
+EOF
+awk -f audit/declarations.awk "$temporary/bullets.v"
 
 # Use the production SHA statement with a small independent interface.
 # Its proposition has a proof, but accepting True in its place is unsound.
