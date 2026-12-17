@@ -52,6 +52,9 @@ enum {
     THASH_BUF_BYTES = THASH_AT_MSG + SHRINCS_THASH_MAX_MSG   /* 598 */
 };
 
+_Static_assert(THASH_BUF_BYTES > THASH_AT_MSG, "thash buffer must have room for a message");
+_Static_assert(THASH_BUF_BYTES >= THASH_AT_MSG + SHRINCS_THASH_MAX_MSG, "thash buffer must hold header + max message");
+
 /* out := SHA256(pk_seed || zeros(48) || addr || msg[:msglen])[:16].
    Generalizes the fixed-16-byte chain hash to any message length so one
    primitive serves F (msglen = n), the PRF (msglen = n), the WOTS+C
@@ -67,6 +70,11 @@ void shrincs_thash(uint8_t out[SHRINCS_THASH_OUT_BYTES],
 {
     uint8_t buf[THASH_BUF_BYTES];
     uint8_t hash[SHRINCS_SHA256_DIGEST_BYTES];
+    if (msglen > (size_t)SHRINCS_THASH_MAX_MSG) {
+        /* Over-long input would overflow buf: fail closed, copy nothing. */
+        shrincs_memset(out, 0, SHRINCS_THASH_OUT_BYTES);
+        return;
+    }
     shrincs_memcpy(buf, pk_seed, SHRINCS_THASH_OUT_BYTES);
     shrincs_memset(buf + THASH_AT_PAD, 0, SHRINCS_THASH_PKSEED_PAD);
     shrincs_memcpy(buf + THASH_AT_ADDR, addr, SHRINCS_THASH_ADDR_BYTES);
