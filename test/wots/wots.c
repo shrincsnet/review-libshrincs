@@ -519,7 +519,13 @@ static int run_wots_kat(const char *path, int *agree, int *absent)
    Fresh random inputs on every run: sign, then check that the public key recovered from the
    signature is the generated one. Signing can in principle fail (SHRINCS_SIGN_FAILED) if
    2^16 counters are exhausted without hitting the constant digit sum; that is negligible, so
-   treating it as T_ERROR flags a broken grinding loop rather than a spurious FAIL. */
+   treating it as T_ERROR flags a broken grinding loop rather than a spurious FAIL.
+
+   Coverage notes: the reference vectors fix the grinding result for two leaves only. The tests
+   below add a successful counter-0 signature, a second valid counter, and digests whose digits
+   include both 0 and 15. Grinding exhaustion (65536 counters without a hit, giving
+   SHRINCS_SIGN_FAILED) is NOT exercised: a digest that defeats every counter cannot be built
+   cheaply or deterministically, so it remains a known gap. */
 
 struct wots_inputs {
     uint8_t sk_seed[SHRINCS_WOTS_SK_SEED_BYTES];
@@ -599,8 +605,8 @@ static enum test_status test_wots_self_roundtrip(void)
     return roundtrip(&in);
 }
 
-/* All-zero digest: an extreme digit distribution the grinding must still push to the constant
-   target sum. */
+/* All-zero digest input. The digest is hashed before digits are taken, so this does not select
+   extreme chain digits; it only checks that this input round-trips. */
 static enum test_status test_wots_msg_all_zero(void)
 {
     struct wots_inputs in;
@@ -611,7 +617,7 @@ static enum test_status test_wots_msg_all_zero(void)
     return roundtrip(&in);
 }
 
-/* All-0xff digest: the opposite extreme distribution. */
+/* All-0xff digest input: same as above, not a digit extreme. */
 static enum test_status test_wots_msg_all_ff(void)
 {
     struct wots_inputs in;
@@ -636,6 +642,104 @@ static enum test_status test_wots_sign_twice(void)
         return T_ERROR;
     }
     return memcmp(first, second, SHRINCS_WOTS_SIG_BYTES) == 0 ? T_OK : T_FAIL;
+}
+
+/* The smallest counter above `after` whose digits sum to the target, or -1. */
+static int next_valid_counter(const struct wots_inputs *in, uint32_t after)
+{
+    uint8_t indexes[WOTS_C_CHAIN_COUNT];
+    for (uint32_t c = after + 1; c < COUNTER_COUNT; c++) {
+        if (shrincs_wots_c_map_digest(indexes, in->pk_seed, in->message_digest, in->node_height, in->node_index, c) !=
+            0) {
+            return (int)c;
+        }
+    }
+    return -1;
+}
+
+/* A valid counter other than the smallest, on honest chains, is accepted by the verifier but
+   yields a different public key (the digits differ, so the chains end elsewhere). */
+static enum test_status test_wots_second_valid_counter(void)
+{
+    struct wots_inputs in;
+    uint8_t pk[SHRINCS_WOTS_PK_BYTES];
+    uint8_t recovered[SHRINCS_WOTS_PK_BYTES];
+    uint8_t signature[SHRINCS_WOTS_SIG_BYTES];
+    if (random_inputs(&in)) {
+        return T_ERROR;
+    }
+    keygen(pk, &in);
+    if (sign(signature, &in) != SHRINCS_OK) {
+        return T_ERROR;
+    }
+    uint32_t first = ((uint32_t)signature[0] << 8) | (uint32_t)signature[1];
+    int next = next_valid_counter(&in, first);
+    if (next < 0) {
+        return T_ERROR;
+    }
+    signature[0] = (uint8_t)((uint32_t)next >> 8);
+    signature[1] = (uint8_t)((uint32_t)next & 0xff);
+    if (shrincs_wots_c_pubkey_from_sig(
+            recovered, signature, in.message_digest, in.pk_seed, in.node_height, in.node_index) != SHRINCS_OK) {
+        return T_FAIL;
+    }
+    return memcmp(recovered, pk, SHRINCS_WOTS_PK_BYTES) != 0 ? T_OK : T_FAIL;
+}
+
+/* A digest whose counter 0 already has the target sum: signing succeeds with counter 0. */
+static enum test_status test_wots_counter_zero_success(void)
+{
+    struct wots_inputs in;
+    uint8_t indexes[WOTS_C_CHAIN_COUNT];
+    uint8_t pk[SHRINCS_WOTS_PK_BYTES];
+    uint8_t signature[SHRINCS_WOTS_SIG_BYTES];
+    if (random_inputs(&in)) {
+        return T_ERROR;
+    }
+    int found = 0;
+    for (uint32_t t = 0; t < 4096 && !found; t++) {
+        in.message_digest[0] = (uint8_t)(t >> 8);
+        in.message_digest[1] = (uint8_t)t;
+        found = shrincs_wots_c_map_digest(indexes, in.pk_seed, in.message_digest, in.node_height, in.node_index, 0) != 0;
+    }
+    if (!found) {
+        return T_ERROR;
+    }
+    keygen(pk, &in);
+    if (sign(signature, &in) != SHRINCS_OK) {
+        return T_ERROR;
+    }
+    if (signature[0] != 0 || signature[1] != 0) {
+        return T_FAIL;
+    }
+    return verifies(pk, signature, &in) ? T_OK : T_FAIL;
+}
+
+/* A digest whose grinded digits include both the shortest (0) and longest (15) chain. */
+static enum test_status test_wots_digit_extremes(void)
+{
+    struct wots_inputs in;
+    uint8_t indexes[WOTS_C_CHAIN_COUNT];
+    if (random_inputs(&in)) {
+        return T_ERROR;
+    }
+    for (uint32_t t = 0; t < 256; t++) {
+        in.message_digest[0] = (uint8_t)t;
+        if (shrincs_wots_c_grind_to_constant_sum(
+                indexes, in.pk_seed, in.message_digest, in.node_height, in.node_index) < 0) {
+            return T_ERROR;
+        }
+        int has_min = 0;
+        int has_max = 0;
+        for (uint32_t i = 0; i < WOTS_C_CHAIN_COUNT; i++) {
+            has_min |= indexes[i] == 0;
+            has_max |= indexes[i] == WOTS_C_CHAIN_MAX;
+        }
+        if (has_min && has_max) {
+            return roundtrip(&in);
+        }
+    }
+    return T_ERROR;
 }
 
 /* ---------- Tamper checks ----------
@@ -731,6 +835,9 @@ int run_wots_tests(void)
     RUN(test_wots_msg_all_zero);
     RUN(test_wots_msg_all_ff);
     RUN(test_wots_sign_twice);
+    RUN(test_wots_second_valid_counter);
+    RUN(test_wots_counter_zero_success);
+    RUN(test_wots_digit_extremes);
     RUN(test_wots_tamper_msg);
     RUN(test_wots_tamper_sig);
     RUN(test_wots_tamper_counter);
