@@ -74,8 +74,11 @@ Qed.
 (* ------------------------------------------------------------------ *)
 (** ** The grinding loop
 
-    Every reduction that grinds before the seed is revealed runs this
-    loop: one EVAL query per counter, each using the encoded grinding
+    The reductions that grind through the evaluation oracle (the UD,
+    compress and two chain reductions) run this loop. The grind
+    reduction does not: its game has no evaluation oracle and the
+    counter search happens inside a single SQUERY. The loop makes one
+    EVAL query per counter, each using the encoded grinding
     tweak and message under the hidden public seed. Every game gives
     this operation the same identifier and message and result types. *)
 
