@@ -221,4 +221,77 @@ printf 'Print Assumptions other.\n' > "$temporary/gate3/audit/probe.v"
 expect_rejected bash "$temporary/gate3/audit/check.sh" "$temporary/tracked3.txt"
 grep -q 'AUDIT FAIL (gate 3): audit/probe.v does not probe claim' "$temporary/rejected.out"
 
+# Gate 1 must not be blinded by a NUL byte in a source file.
+mkdir -p "$temporary/gate1/audit"
+cp audit/check.sh "$temporary/gate1/audit/"
+printf '(* \0 *)\nLemma gap : True.\nAdmitted.\n' > "$temporary/gate1/reviewed.v"
+touch "$temporary/gate1/reviewed.vo"
+printf 'proof/reviewed.v\n' > "$temporary/tracked1.txt"
+expect_rejected bash "$temporary/gate1/audit/check.sh" "$temporary/tracked1.txt"
+grep -q 'AUDIT FAIL (gate 1)' "$temporary/rejected.out"
+
+# Gate 4 on a one-theorem tree with a stand-in coqc that prints a canned
+# Print Assumptions output.
+mkdir -p "$temporary/gate4/audit" "$temporary/bin"
+cp audit/check.sh audit/declarations.awk audit/allowed.txt "$temporary/gate4/audit/"
+touch "$temporary/gate4/theorem.vo"
+printf 'Theorem claim : True.\nProof. exact I. Qed.\n' > "$temporary/gate4/theorem.v"
+printf 'Print Assumptions claim.\n' > "$temporary/gate4/audit/probe.v"
+printf 'proof/theorem.v\n' > "$temporary/tracked4.txt"
+cat > "$temporary/bin/coqc" <<'EOF'
+#!/usr/bin/env bash
+cat "$FAKE_PROBE_OUTPUT"
+EOF
+chmod +x "$temporary/bin/coqc"
+run_gate4() {
+  PATH="$temporary/bin:$PATH" FAKE_PROBE_OUTPUT="$1" \
+    bash "$temporary/gate4/audit/check.sh" "$temporary/tracked4.txt"
+}
+
+# A directory where the assumption list belongs is refused.
+mkdir "$temporary/gate4/audit/probe.found"
+printf 'Closed under the global context\n' > "$temporary/closed.out"
+expect_rejected run_gate4 "$temporary/closed.out"
+grep -q 'AUDIT FAIL (gate 4): .*not a regular file' "$temporary/rejected.out"
+rmdir "$temporary/gate4/audit/probe.found"
+
+# Attached and spaced universe annotations on a name outside the allowlist.
+cat > "$temporary/attached.out" <<'EOF'
+Axioms:
+evil@{u} : True
+EOF
+expect_rejected run_gate4 "$temporary/attached.out"
+grep -q 'AUDIT FAIL (gate 4)' "$temporary/rejected.out"
+grep -q 'evil' "$temporary/rejected.out"
+cat > "$temporary/spaced.out" <<'EOF'
+Axioms:
+evil @{u} : True
+EOF
+expect_rejected run_gate4 "$temporary/spaced.out"
+grep -q 'AUDIT FAIL (gate 4)' "$temporary/rejected.out"
+grep -q 'evil' "$temporary/rejected.out"
+
+# A line the parser does not recognize is refused.
+cat > "$temporary/unknown.out" <<'EOF'
+Axioms:
+??? not an assumption
+EOF
+expect_rejected run_gate4 "$temporary/unknown.out"
+grep -q 'AUDIT FAIL (gate 4): unrecognized line' "$temporary/rejected.out"
+
+# Allowlisted names, with and without an annotation, get past gate 4 (the
+# tree has no statement.sh, so it stops at gate 5). Removing an allowlist
+# name that the cone reaches is refused.
+cat > "$temporary/good.out" <<'EOF'
+Axioms:
+Classical_Prop.classic : forall P : Prop, P \/ ~ P
+boolp.propositional_extensionality @{u} : True
+EOF
+expect_rejected run_gate4 "$temporary/good.out"
+grep -q 'AUDIT FAIL (gate 5)' "$temporary/rejected.out"
+sed '/^Classical_Prop.classic/d' audit/allowed.txt > "$temporary/gate4/audit/allowed.txt"
+expect_rejected run_gate4 "$temporary/good.out"
+grep -q 'AUDIT FAIL (gate 4)' "$temporary/rejected.out"
+grep -q 'Classical_Prop.classic' "$temporary/rejected.out"
+
 printf 'Audit regression tests passed.\n'
