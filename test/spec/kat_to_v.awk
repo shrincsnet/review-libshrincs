@@ -50,6 +50,18 @@ function natural(name,    value) {
   return value
 }
 
+# A base_2b width (b or outlen) the kernel check is willing to run. The check's
+# cost grows with both numbers, so a case above this ceiling is an error. The
+# committed vectors use b up to 13 and outlen up to 32.
+function bounded(name,    value, digits) {
+  value = natural(name)
+  digits = value
+  sub(/^0+/, "", digits)
+  if (length(digits) > 3 || digits + 0 > 256)
+    fail(name " = " value " exceeds the ceiling of 256")
+  return value
+}
+
 function boolean(name,    value) {
   value = need(name)
   if (value == "1") return "true"
@@ -71,7 +83,7 @@ function statement(    f, output, parts) {
   f = need("function")
   output = need("output")
   if (f == "base_2b")
-    return "base_2b (free " bytes(need("x")) ") " natural("b") " " natural("outlen") " == " numbers(output)
+    return "base_2b (free " bytes(need("x")) ") " bounded("b") " " bounded("outlen") " == " numbers(output)
   if (f == "F")
     return "bytes_of (F " fixed("pk_seed", 16) " (WotsCHash " word("U8", "height") " " word("U64", "index") " " word("U32", "chain_index") " " word("U32", "hash_index") ") " fixed("M_1", 16) ") == " bytes(output)
   if (f == "PRF")
