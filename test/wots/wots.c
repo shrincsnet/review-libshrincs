@@ -38,6 +38,16 @@ struct kat_case {
    is shared with the specification, whose base_2b is general where the C's is one instance. */
 enum kat_result { KAT_MISMATCH = -1, KAT_ABSENT = 0, KAT_AGREES = 1 };
 
+/* The base_2b vectors of wots_c.kat use five parameter sets. Only the first one (b = 4,
+   outlen = 32, a 16-byte input) matches the C code, so the other four are skipped by design.
+   If WOTS_C_CHAIN_BITS or the related macros change, that first vector is skipped too and the
+   count below no longer matches, so the test fails instead of passing with less coverage.
+   The assertions pin the parameter set the vectors were generated for. */
+_Static_assert(N == 16 && WOTS_C_CHAIN_BITS == 4 && WOTS_C_CHAIN_COUNT == 32,
+               "wots_c.kat base_2b vectors assume N = 16, WOTS_C_CHAIN_BITS = 4, WOTS_C_CHAIN_COUNT = 32; "
+               "regenerate the vectors and update KAT_EXPECTED_ABSENT");
+enum { KAT_EXPECTED_ABSENT = 4 };
+
 static void kat_clear(struct kat_case *c)
 {
     for (int i = 0; i < c->count; i++) {
@@ -717,13 +727,18 @@ int run_wots_tests(void)
 
     int agree = 0;
     int absent = 0;
-    if (run_wots_kat("test/spec/vectors/wots_c.kat", &agree, &absent) == 0 && agree > 0) {
+    int kat_rc = run_wots_kat("test/spec/vectors/wots_c.kat", &agree, &absent);
+    if (kat_rc == 0 && agree > 0 && absent == KAT_EXPECTED_ABSENT) {
         (void)printf("  %-28s ... ok (%d cases, %d more outside what the C implements)\n",
                      "test_wots_kat_reference",
                      agree,
                      absent);
     } else {
-        (void)printf("  %-28s ... FAIL (after %d ok)\n", "test_wots_kat_reference", agree);
+        (void)printf("  %-28s ... FAIL (%d ok, %d skipped, expected %d skipped)\n",
+                     "test_wots_kat_reference",
+                     agree,
+                     absent,
+                     (int)KAT_EXPECTED_ABSENT);
         failures++;
     }
 
