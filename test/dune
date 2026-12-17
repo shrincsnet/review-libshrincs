@@ -193,21 +193,21 @@
 
 (rule
  (alias check-ct)
- (deps ctgrind-gcc spec/vectors/wots_c.kat)
+ (deps ctgrind-gcc)
  (action
   (run valgrind -q --error-exitcode=1 --track-origins=yes --leak-check=no
     --errors-for-leak-kinds=none ./ctgrind-gcc)))
 
 (rule
  (alias check-ct)
- (deps ctgrind-clang spec/vectors/wots_c.kat)
+ (deps ctgrind-clang)
  (action
   (run valgrind -q --error-exitcode=1 --track-origins=yes --leak-check=no
     --errors-for-leak-kinds=none ./ctgrind-clang)))
 
 (rule
  (alias check-ct)
- (deps ctgrind-ccomp spec/vectors/wots_c.kat)
+ (deps ctgrind-ccomp)
  (action
   (run valgrind -q --error-exitcode=1 --track-origins=yes --leak-check=no
     --errors-for-leak-kinds=none ./ctgrind-ccomp)))

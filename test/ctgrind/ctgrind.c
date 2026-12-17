@@ -17,6 +17,8 @@
    "Conditional jump or move depends on uninitialised value" error, which
    --error-exitcode=1 promotes to a non-zero exit. */
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,27 +39,48 @@ int main(void)
     memset(msg, 0x5A, sizeof msg);
     memset(sk_seed, 0x42, sizeof sk_seed);
 
-    VALGRIND_MAKE_MEM_UNDEFINED(sk_seed, sizeof sk_seed);
+    /* Valid leaf positions and tree shapes: both ends of each address field,
+       a mid-range balanced leaf and an unbalanced one. The position and the
+       shape of the tree are public. */
+    static const struct {
+        uint8_t node_height;
+        uint64_t node_index;
+        bool balanced;
+        uint8_t tree_depth;
+    } cases[] = {
+        {0, 0, false, 0},
+        {255, UINT64_MAX, true, 255},
+        {3, 0x0123456789abcdefULL, true, 1},
+        {7, 5, false, 0},
+    };
 
-    /* shrincs_wots_c_pubkey_gen reads sk_seed. The position in the tree and
-       the shape of the tree are public. */
-    shrincs_wots_c_pubkey_gen(pk, sk_seed, pk_seed, 0, 0, true, 0);
+    for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        VALGRIND_MAKE_MEM_UNDEFINED(sk_seed, sizeof sk_seed);
 
-    /* shrincs_wots_c_sign reads sk_seed. */
-    shrincs_wots_c_sign(sig, msg, sk_seed, pk_seed, 0, 0, true, 0);
+        /* shrincs_wots_c_pubkey_gen reads sk_seed. */
+        shrincs_wots_c_pubkey_gen(pk, sk_seed, pk_seed, cases[c].node_height,
+                                  cases[c].node_index, cases[c].balanced,
+                                  cases[c].tree_depth);
 
-    /* Outputs are secret-derived; mark them defined so the sink below
-       doesn't itself trigger a use-of-uninit report. */
-    VALGRIND_MAKE_MEM_DEFINED(pk, sizeof pk);
-    VALGRIND_MAKE_MEM_DEFINED(sig, sizeof sig);
+        /* shrincs_wots_c_sign reads sk_seed. */
+        if (shrincs_wots_c_sign(sig, msg, sk_seed, pk_seed, cases[c].node_height,
+                                cases[c].node_index, cases[c].balanced,
+                                cases[c].tree_depth) != 0)
+            return 1;
 
-    /* Keep the calls from being optimized away. */
-    volatile uint8_t sink = 0;
-    for (size_t i = 0; i < sizeof pk; i++)
-        sink ^= pk[i];
-    for (size_t i = 0; i < sizeof sig; i++)
-        sink ^= sig[i];
-    (void)sink;
+        /* Outputs are secret-derived; mark them defined so the sink below
+           doesn't itself trigger a use-of-uninit report. */
+        VALGRIND_MAKE_MEM_DEFINED(pk, sizeof pk);
+        VALGRIND_MAKE_MEM_DEFINED(sig, sizeof sig);
+
+        /* Keep the calls from being optimized away. */
+        volatile uint8_t sink = 0;
+        for (size_t i = 0; i < sizeof pk; i++)
+            sink ^= pk[i];
+        for (size_t i = 0; i < sizeof sig; i++)
+            sink ^= sig[i];
+        (void)sink;
+    }
 
     return 0;
 }
