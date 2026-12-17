@@ -61,6 +61,21 @@ Record khf := {
 (* Evaluation is available outside the static target class, under the same lazily sampled public seed. *)
 Definition EVAL : nat := 43.
 
+(* ID ranges used by the game modules in this file.
+
+   Module   | operation IDs | state (mkloc) IDs
+   ---------+---------------+------------------
+   smtcr    | 40-43         | 44-47
+   smpre    | 50-52         | 54-57
+   smud     | 60-61         | 64-66
+   stcrp    | 70-72         | 74-77
+   prf      | 80            | 84-85
+   kots     | 110-111       | 115-116
+
+   Games that are composed in parallel must not share a state ID or an
+   operation ID. Every ROM game module should therefore use its own state and
+   hash-operation IDs, outside the ranges above and different from each other. *)
+
 (* T is the challenged hash. Target selection is restricted by target_class and budget p. For collision and preimage games, b selects the real success test or an always-false test. *)
 Module smtcr.
 
