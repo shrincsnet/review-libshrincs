@@ -97,7 +97,15 @@ done < <(find . -name '*.vo' -not -path "./$AUDIT/*" | sort)
 
 # ---- gate 1: proof gaps ----------------------------------------------------
 GAP_RE='(^|[^A-Za-z_.])(Admitted|admit|give_up)\.'
-hits=$(grep -nE "$GAP_RE" "${sources[@]}")
+# -a makes grep read NUL-containing files as text (newer GNU grep otherwise
+# reports matches in them only on stderr), and any grep error or stderr output
+# is a failure rather than a pass.
+gap_err=$AUDIT/gate1.err
+: > "$gap_err" || fail "gate 1" "cannot write $gap_err"
+hits=$(LC_ALL=C grep -anE "$GAP_RE" "${sources[@]}" 2> "$gap_err")
+grep_status=$?
+{ [ "$grep_status" -le 1 ] && [ ! -s "$gap_err" ]; } \
+  || fail "gate 1" "grep could not scan the sources cleanly (status $grep_status): $(cat "$gap_err")"
 [ -n "$hits" ] && fail "gate 1" "proof gap:
 $hits"
 
@@ -126,12 +134,29 @@ done < "$PINNED"
 
 # ---- gate 4: cone diff -----------------------------------------------------
 found=$AUDIT/probe.found
+[ ! -e "$found" ] || [ -f "$found" ] \
+  || fail "gate 4" "$found exists and is not a regular file"
 if ! coqc "${COQFLAGS[@]}" "$PROBE" > "$AUDIT/probe.out" 2>&1; then
   grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" >&2
   fail "gate 4" "$PROBE does not compile"
 fi
 grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" \
-  | awk '/^[A-Za-z_][^[:space:]]* : / { print $1 }' | sort -u > "$found"
+  | awk '
+      /^$/ { next }
+      /^[A-Za-z][A-Za-z ]*:$/ || /^Closed under the global context$/ { next }
+      /^[A-Za-z_][^[:space:]@]*([[:space:]]*@[{][^}]*[}])?[[:space:]]+:[[:space:]]/ {
+        match($0, /^[A-Za-z_][^[:space:]@]*/)
+        print substr($0, 1, RLENGTH)
+        next
+      }
+      { print "unrecognized line: " $0 > "/dev/stderr"; bad = 1 }
+      END { exit bad + 0 }
+    ' | sort -u > "$found"
+pipe_status=("${PIPESTATUS[@]}")
+[ "${pipe_status[1]}" -eq 0 ] \
+  || fail "gate 4" "unrecognized line in the Print Assumptions output of $PROBE"
+{ [ "${pipe_status[2]}" -eq 0 ] && [ -f "$found" ]; } \
+  || fail "gate 4" "could not write the assumption list $found"
 
 # allowed.txt -> bare names: drop `#` comments (whole-line and trailing) and
 # the [section] headers, which are human navigation only.  Unlike the old
