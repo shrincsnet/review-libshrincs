@@ -19,6 +19,7 @@
 import argparse
 import hashlib
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -28,9 +29,12 @@ REFERENCE = "impl/shrincs.py"
 
 
 def git(repository, *arguments):
+    # Drop GIT_DIR, GIT_WORK_TREE and friends, so git inspects the directory
+    # that is imported and not a different checkout named by the caller.
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     result = subprocess.run(
         ["git", "-C", str(repository), *arguments],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, check=False, env=environment,
     )
     if result.returncode != 0:
         sys.exit(f"git {' '.join(arguments)} failed in {repository}: {result.stderr.strip()}")
@@ -89,7 +93,8 @@ def render(value):
 
 
 def render_output(value):
-    if value is None:
+    # A missing result is None, or an Err result in newer references.
+    if value is None or type(value).__name__ == "Err":
         return "none"
     if isinstance(value, list):
         return " ".join(str(item) for item in value)
