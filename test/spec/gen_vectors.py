@@ -38,12 +38,13 @@ def git(repository, *arguments):
 
 
 def load_reference(repository):
-    head = git(repository, "rev-parse", "HEAD")
+    root = git(repository, "rev-parse", "--show-toplevel")
+    head = git(root, "rev-parse", "HEAD")
     if head != PINNED_COMMIT:
-        sys.exit(f"{repository} is at {head}, but the vectors are pinned to {PINNED_COMMIT}")
-    if git(repository, "status", "--porcelain", "--", REFERENCE):
-        sys.exit(f"{repository}/{REFERENCE} differs from the pinned commit")
-    path = Path(repository) / REFERENCE
+        sys.exit(f"{root} is at {head}, but the vectors are pinned to {PINNED_COMMIT}")
+    if git(root, "status", "--porcelain", "--", REFERENCE):
+        sys.exit(f"{root}/{REFERENCE} differs from the pinned commit")
+    path = Path(root) / REFERENCE
     spec = importlib.util.spec_from_file_location("shrincs", path)
     if spec is None or spec.loader is None:
         sys.exit(f"cannot load {path}")
@@ -147,7 +148,8 @@ def generate(s):
                    s.wots_c_chain_iter(node, start, stop, pk_seed, height, index, 9))
 
         grinded = s.wots_c_grind_to_constant_sum(pk_seed, digest, height, index)
-        assert grinded is not None
+        if grinded is None:
+            sys.exit("reference failed to grind a constant-sum digest")
         counter, indexes = grinded
         w.case("wots_c_grind_to_constant_sum",
                [("pk_seed", pk_seed), ("message_digest", digest)] + anchor, grinded)
@@ -156,28 +158,35 @@ def generate(s):
                s.wots_c_map_digest(pk_seed, digest, height, index, counter))
         rejected = next(c for c in range(2**16)
                         if s.wots_c_map_digest(pk_seed, digest, height, index, c) is None)
+        rejected_result = s.wots_c_map_digest(pk_seed, digest, height, index, rejected)
+        if rejected_result is not None:
+            sys.exit("reference accepted a counter expected to be rejected")
         w.case("wots_c_map_digest",
                [("pk_seed", pk_seed), ("message_digest", digest)] + anchor + [("counter", rejected)],
-               None)
+               rejected_result)
 
         public_key = s.wots_c_pubkey_gen(sk_seed, pk_seed, height, index, balanced, depth)
         w.case("wots_c_pubkey_gen",
                [("sk_seed", sk_seed), ("pk_seed", pk_seed)] + anchor + shape, public_key)
         signature = s.wots_c_sign(digest, sk_seed, pk_seed, height, index, balanced, depth)
-        assert signature is not None
+        if signature is None:
+            sys.exit("reference failed to sign")
         w.case("wots_c_sign",
                [("message_digest", digest), ("sk_seed", sk_seed), ("pk_seed", pk_seed)]
                + anchor + shape, signature)
         recovered = s.wots_c_pubkey_from_sig(signature, digest, pk_seed, height, index)
-        assert recovered == public_key
+        if recovered != public_key:
+            sys.exit("recovered public key does not match the generated one")
         w.case("wots_c_pubkey_from_sig",
                [("signature", signature), ("message_digest", digest), ("pk_seed", pk_seed)]
                + anchor, recovered)
-        bad = rejected.to_bytes(2) + signature[2:]
-        assert s.wots_c_pubkey_from_sig(bad, digest, pk_seed, height, index) is None
+        bad = rejected.to_bytes(2, "big") + signature[2:]
+        bad_result = s.wots_c_pubkey_from_sig(bad, digest, pk_seed, height, index)
+        if bad_result is not None:
+            sys.exit("reference accepted a tampered signature")
         w.case("wots_c_pubkey_from_sig",
                [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
-               None)
+               bad_result)
 
     return w
 
@@ -205,7 +214,10 @@ def main():
     arguments = parser.parse_args()
 
     writer = generate(load_reference(Path(arguments.shrincs_bip)))
-    Path(arguments.out).write_text(HEADER + "\n" + "\n".join(writer.lines))
+    out_path = Path(arguments.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(HEADER + "\n" + "\n".join(writer.lines))
     sys.stderr.write(f"wrote {arguments.out}: {writer.count} cases\n")
 
 

@@ -1,6 +1,8 @@
 # Turn test/spec/vectors/wots_c.kat into one Rocq file per case.
 #
-#   awk -v out=DIRECTORY -f kat_to_v.awk wots_c.kat
+# Run it from test/spec:
+#
+#   awk -v out=DIRECTORY -f kat_to_v.awk vectors/wots_c.kat
 #
 # Each file states that the function of Shrincs.spec named by the case returns
 # the recorded result on the recorded arguments. A case this script does not
@@ -41,7 +43,7 @@ function numbers(text,    list) {
 function word(size, name,    value) {
   value = need(name)
   if (value !~ /^[0-9]+$/) fail("not an integer: " value)
-  return "(wrepr " size " " (value == "0" ? "Z0" : "(Zpos " value "%positive)") ")"
+  return "(wrepr " size " " (value ~ /^0+$/ ? "Z0" : "(Zpos " value "%positive)") ")"
 }
 
 function natural(name,    value) {
@@ -83,6 +85,8 @@ function statement(    f, output, parts) {
   if (f == "wots_c_chain_iter")
     return "bytes_of (wots_c_chain_iter " fixed("node", 16) " " natural("start") " " natural("stop") " " fixed("pk_seed", 16) " " anchor() " " word("U32", "chain_index") ") == " bytes(output)
   if (f == "wots_c_grind_to_constant_sum") {
+    if (output == "none")
+      return "omap grinded_of (wots_c_grind_to_constant_sum " fixed("pk_seed", 16) " " fixed("message_digest", 32) " " anchor() ") == None"
     if (split(output, parts, " : ") != 2) fail("not a grinding result: " output)
     return "omap grinded_of (wots_c_grind_to_constant_sum " fixed("pk_seed", 16) " " fixed("message_digest", 32) " " anchor() ") == Some (" parts[1] ", " numbers(parts[2]) ")"
   }
