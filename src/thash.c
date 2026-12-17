@@ -67,6 +67,12 @@ void shrincs_thash(uint8_t out[SHRINCS_THASH_OUT_BYTES],
 {
     uint8_t buf[THASH_BUF_BYTES];
     uint8_t hash[SHRINCS_SHA256_DIGEST_BYTES];
+    /* Refuse messages that would not fit in buf. The function cannot report
+       an error, so the output is cleared and nothing else is touched. */
+    if (msglen > SHRINCS_THASH_MAX_MSG) {
+        shrincs_memset(out, 0, SHRINCS_THASH_OUT_BYTES);
+        return;
+    }
     shrincs_memcpy(buf, pk_seed, SHRINCS_THASH_OUT_BYTES);
     shrincs_memset(buf + THASH_AT_PAD, 0, SHRINCS_THASH_PKSEED_PAD);
     shrincs_memcpy(buf + THASH_AT_ADDR, addr, SHRINCS_THASH_ADDR_BYTES);
