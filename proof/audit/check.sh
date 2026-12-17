@@ -152,8 +152,9 @@ $extra"
 # exists with a clean cone.
 #
 # audit/statement.v closes that gap.  It carries a hand-pasted copy of the
-# reviewed statement, and `Check (<headline> : <that type>).` type-checks
-# only if the KERNEL accepts the LIVE theorem at the pasted type.  The grep
+# reviewed statement, and `unify` of `type of @<headline>` with that copy succeeds
+# only if the live theorem's own type, with no implicit argument or coercion
+# inserted, is the pasted type.  The grep
 # guards the pin itself, so statement.v cannot quietly stop pinning by
 # deleting its Check.
 if ! bash "$AUDIT/statement.sh" "$PINNED" "$STATEMENT" "$AUDIT/statement.out" "${COQFLAGS[@]}"; then

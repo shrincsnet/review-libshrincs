@@ -28,7 +28,9 @@ Import GRing.Theory Num.Theory Order.POrderTheory.
 Close Scope package_scope.
 Close Scope sep_scope.
 
-Check (shrincs_correct_and_secure :
+Goal True.
+let t := type of @shrincs_correct_and_secure in
+unify t (
   (forall (message_digest : Bytes 32) (sk_seed pk_seed : Bytes 16)
           (node_height : UInt8) (node_index : UInt64)
           (tree_balanced : bool) (tree_depth : UInt8)
@@ -72,6 +74,10 @@ Check (shrincs_correct_and_secure :
             (A ∘ R_ud P false s)%sep
       + AdvOf (PRF_game shrincs_khf_prf wots_c_chain_count)
           (A ∘ R_prf P (bytes 16) shrincs_prf (dBytes 16) false)%sep)).
+Abort.
 
-Check (sha256_c_correct :
+Goal True.
+let t := type of @sha256_c_correct in
+unify t (
   @VSU NullExtension.Espec nil nil sha256_QP (Hash.spec_sha256 :: nil) emp).
+Abort.

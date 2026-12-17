@@ -153,9 +153,12 @@ Definition VSU (_ : nat) (_ _ : list nat) (_ : nat)
     (_ : list unit) (_ : nat) : Prop := True /\ True.
 Theorem shrincs_correct_and_secure : True.
 Proof. exact I. Qed.
-Check (shrincs_correct_and_secure : True).
+Goal True.
+let t := type of @shrincs_correct_and_secure in
+unify t True.
+Abort.
 EOF
-awk '/^Check \(sha256_c_correct :/ { pin = 1 } pin { print } pin && /\)\./ { exit }' \
+awk '/^let t := type of @sha256_c_correct in/ { pin = 1; print "Goal True." } pin { print } pin && /^Abort\./ { exit }' \
   audit/statement.v > "$temporary/pin.v"
 test -s "$temporary/pin.v"
 printf '%s\n' shrincs_correct_and_secure sha256_c_correct > "$temporary/pinned.names"
@@ -173,11 +176,44 @@ Proof. exact I. Qed.
 EOF
 cat "$temporary/pin.v" >> "$temporary/weakened.v"
 expect_rejected bash audit/statement.sh "$temporary/pinned.names" "$temporary/weakened.v" "$temporary/weakened.out" -q
-grep -q 'expected to have type' "$temporary/weakened.out"
+grep -q 'Unable to unify' "$temporary/weakened.out"
 expect_rejected bash audit/statement.sh "$temporary/pinned.names" "$temporary/interface.v" "$temporary/missing.out" -q
 grep -q 'Statement pin missing for sha256_c_correct' "$temporary/rejected.out"
 expect_rejected bash audit/statement.sh "$temporary/absent.names" "$temporary/positive.v" "$temporary/positive.out" -q
 grep -q 'No theorem names in' "$temporary/rejected.out"
+
+# The pin compares the theorem's own type, so neither an implicit section
+# premise nor a Coercion declared beside the theorem can hide a weaker claim.
+echo claim > "$temporary/claim.names"
+cat > "$temporary/claim_pin.v" <<'EOF'
+Goal True.
+let t := type of @claim in
+unify t (0 = 0).
+Abort.
+EOF
+cat > "$temporary/honest.v" <<'EOF'
+Theorem claim : 0 = 0.
+Proof. reflexivity. Qed.
+EOF
+cat > "$temporary/hidden_hypothesis.v" <<'EOF'
+Section S.
+Context {H : False}.
+Theorem claim : 0 = 0.
+Proof using H. destruct H. Qed.
+End S.
+EOF
+cat > "$temporary/coercion.v" <<'EOF'
+Definition conv (_ : True) : 0 = 0 := eq_refl.
+Coercion conv : True >-> eq.
+Theorem claim : True.
+Proof. exact I. Qed.
+EOF
+cat "$temporary/honest.v" "$temporary/claim_pin.v" > "$temporary/honest_pinned.v"
+bash audit/statement.sh "$temporary/claim.names" "$temporary/honest_pinned.v" "$temporary/honest.out" -q
+for fixture in hidden_hypothesis coercion; do
+  cat "$temporary/$fixture.v" "$temporary/claim_pin.v" > "$temporary/${fixture}_pinned.v"
+  expect_rejected bash audit/statement.sh "$temporary/claim.names" "$temporary/${fixture}_pinned.v" "$temporary/$fixture.out" -q
+done
 
 # Gate 0 on a one-file theory: the list of tracked sources is required, an
 # object must exist, and a compiled source git does not track is refused.
