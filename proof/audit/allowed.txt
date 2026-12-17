@@ -1,12 +1,12 @@
 # proof/audit/allowed.txt
 #
-# The allowed assumption cones of both public statements in Shrincs.theorem.
+# The allowed assumption cones of the public statements in Shrincs.theorem.
 # Gate 4 checks the compiled probe against these names and provenance notes.
 #
 # The project declares no assumption. Every name below is a baseline
 # inherited from SSProve, MathComp, CompCert, Flocq, VST or the standard
-# library. The security statement bounds the forger's advantage by the
-# advantages of six explicit reductions against the hash games, so the
+# library. Each security statement bounds the forger's advantage by the
+# advantages of explicit reductions against the hash games, so the
 # hardness of those games is the reader's premise, not an axiom here.
 #
 # Blank lines, comments and section headers are ignored when extracting names.
@@ -23,7 +23,7 @@ Axioms.R                                   # SSProve's abstract real carrier (`P
 boolp.constructive_indefinite_description  # classical choice, via mathcomp-analysis's boolp
 boolp.functional_extensionality_dep        # dependent functional extensionality (mathcomp-analysis boolp)
 boolp.propositional_extensionality         # propositional extensionality (mathcomp-analysis boolp)
-Axioms.prop_ext                                         # propositional extensionality (CompCert's compcert.lib.Axioms -- a DIFFERENT Axioms module from Axioms.R's, same short name)
+Axioms.prop_ext                                         # propositional extensionality (`prop_ext`, declared in the memory library's own Axioms module (msl/Axioms.v), not in CompCert's lib/Axioms, which has no prop_ext -- a DIFFERENT Axioms module from Axioms.R's, same short name)
 ClassicalDedekindReals.sig_forall_dec                   # classical decidability of a forall over nat (Coq stdlib Reals)
 ClassicalDedekindReals.sig_not_dec                      # classical decidability of double negation (Coq stdlib Reals)
 Classical_Prop.classic                                  # excluded middle (Coq stdlib Classical)
