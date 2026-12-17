@@ -554,16 +554,32 @@ static void keygen(uint8_t pk[SHRINCS_WOTS_PK_BYTES], const struct wots_inputs *
         pk, in->sk_seed, in->pk_seed, in->node_height, in->node_index, in->tree_balanced, in->tree_depth);
 }
 
+/* Returned by sign() when the call changed any of its inputs. No signing status equals it. */
+enum { SIGN_INPUT_CHANGED = 1 };
+
+static int inputs_equal(const struct wots_inputs *a, const struct wots_inputs *b)
+{
+    return memcmp(a->sk_seed, b->sk_seed, sizeof a->sk_seed) == 0 &&
+           memcmp(a->pk_seed, b->pk_seed, sizeof a->pk_seed) == 0 &&
+           memcmp(a->message_digest, b->message_digest, sizeof a->message_digest) == 0 &&
+           a->node_height == b->node_height && a->node_index == b->node_index &&
+           a->tree_balanced == b->tree_balanced && a->tree_depth == b->tree_depth;
+}
+
+/* Signs, and compares every input byte for byte with a copy taken before the call, whether
+   the signing succeeded or not. */
 static int sign(uint8_t signature[SHRINCS_WOTS_SIG_BYTES], const struct wots_inputs *in)
 {
-    return shrincs_wots_c_sign(signature,
-                               in->message_digest,
-                               in->sk_seed,
-                               in->pk_seed,
-                               in->node_height,
-                               in->node_index,
-                               in->tree_balanced,
-                               in->tree_depth);
+    const struct wots_inputs before = *in;
+    int result = shrincs_wots_c_sign(signature,
+                                     in->message_digest,
+                                     in->sk_seed,
+                                     in->pk_seed,
+                                     in->node_height,
+                                     in->node_index,
+                                     in->tree_balanced,
+                                     in->tree_depth);
+    return inputs_equal(&before, in) ? result : SIGN_INPUT_CHANGED;
 }
 
 /* Verification as a caller does it: recover the public key and compare. */
@@ -638,12 +654,56 @@ static enum test_status test_wots_sign_twice(void)
     return memcmp(first, second, SHRINCS_WOTS_SIG_BYTES) == 0 ? T_OK : T_FAIL;
 }
 
+/* Signing must leave every input as it found it, on every call and not only on the first:
+   sign the same buffers several times in a row, each call checked by sign() against a copy
+   taken just before it, and each signature required to equal the first. */
+static enum test_status test_wots_sign_keeps_inputs(void)
+{
+    struct wots_inputs in;
+    uint8_t first[SHRINCS_WOTS_SIG_BYTES];
+    uint8_t again[SHRINCS_WOTS_SIG_BYTES];
+    if (random_inputs(&in)) {
+        return T_ERROR;
+    }
+    int result = sign(first, &in);
+    if (result == SIGN_INPUT_CHANGED) {
+        return T_FAIL;
+    }
+    if (result != SHRINCS_OK) {
+        return T_ERROR;
+    }
+    for (int call = 1; call < 8; call++) {
+        result = sign(again, &in);
+        if (result == SIGN_INPUT_CHANGED) {
+            return T_FAIL;
+        }
+        if (result != SHRINCS_OK) {
+            return T_ERROR;
+        }
+        if (memcmp(first, again, SHRINCS_WOTS_SIG_BYTES) != 0) {
+            return T_FAIL;
+        }
+    }
+    return T_OK;
+}
+
 /* ---------- Tamper checks ----------
 
-   Each test signs honestly, changes one input of the verifier, and requires that the public
-   key no longer verifies. */
+   Each test signs honestly and changes one input. For the verifier's inputs it requires that
+   the public key no longer verifies. The tree shape is changed between key generation and
+   signing instead: recovery still succeeds, but must give a different public key. */
 
-enum tamper { TAMPER_CHAIN, TAMPER_COUNTER, TAMPER_MESSAGE, TAMPER_PK_SEED, TAMPER_NODE_INDEX, TAMPER_NODE_HEIGHT };
+enum tamper {
+    TAMPER_CHAIN,
+    TAMPER_COUNTER,
+    TAMPER_MESSAGE,
+    TAMPER_PK_SEED,
+    TAMPER_NODE_INDEX,
+    TAMPER_NODE_HEIGHT,
+    TAMPER_TREE_BALANCED,
+    TAMPER_TREE_DEPTH,
+    TAMPER_TREE_BALANCED_DEPTH_ZERO /* tree_depth is 0, so only tree_balanced can differ */
+};
 
 static enum test_status tampered(enum tamper what)
 {
@@ -653,7 +713,15 @@ static enum test_status tampered(enum tamper what)
     if (random_inputs(&in)) {
         return T_ERROR;
     }
+    if (what == TAMPER_TREE_BALANCED_DEPTH_ZERO) {
+        in.tree_depth = 0;
+    }
     keygen(pk, &in);
+    if (what == TAMPER_TREE_BALANCED || what == TAMPER_TREE_BALANCED_DEPTH_ZERO) {
+        in.tree_balanced = !in.tree_balanced;
+    } else if (what == TAMPER_TREE_DEPTH) {
+        in.tree_depth ^= 1;
+    }
     if (sign(signature, &in) != SHRINCS_OK) {
         return T_ERROR;
     }
@@ -676,6 +744,18 @@ static enum test_status tampered(enum tamper what)
         case TAMPER_NODE_HEIGHT:
             in.node_height ^= 1;
             break;
+        case TAMPER_TREE_BALANCED:
+        case TAMPER_TREE_DEPTH:
+        case TAMPER_TREE_BALANCED_DEPTH_ZERO:
+            break; /* already applied before signing */
+    }
+    if (what == TAMPER_TREE_BALANCED || what == TAMPER_TREE_DEPTH || what == TAMPER_TREE_BALANCED_DEPTH_ZERO) {
+        uint8_t recovered[SHRINCS_WOTS_PK_BYTES];
+        if (shrincs_wots_c_pubkey_from_sig(
+                recovered, signature, in.message_digest, in.pk_seed, in.node_height, in.node_index) != SHRINCS_OK) {
+            return T_FAIL;
+        }
+        return memcmp(recovered, pk, SHRINCS_WOTS_PK_BYTES) != 0 ? T_OK : T_FAIL;
     }
     return verifies(pk, signature, &in) ? T_FAIL : T_OK;
 }
@@ -710,6 +790,21 @@ static enum test_status test_wots_wrong_height(void)
     return tampered(TAMPER_NODE_HEIGHT);
 }
 
+static enum test_status test_wots_wrong_tree_balanced(void)
+{
+    return tampered(TAMPER_TREE_BALANCED);
+}
+
+static enum test_status test_wots_wrong_tree_depth(void)
+{
+    return tampered(TAMPER_TREE_DEPTH);
+}
+
+static enum test_status test_wots_wrong_tree_balanced_depth_zero(void)
+{
+    return tampered(TAMPER_TREE_BALANCED_DEPTH_ZERO);
+}
+
 int run_wots_tests(void)
 {
     int failures = 0;
@@ -731,11 +826,15 @@ int run_wots_tests(void)
     RUN(test_wots_msg_all_zero);
     RUN(test_wots_msg_all_ff);
     RUN(test_wots_sign_twice);
+    RUN(test_wots_sign_keeps_inputs);
     RUN(test_wots_tamper_msg);
     RUN(test_wots_tamper_sig);
     RUN(test_wots_tamper_counter);
     RUN(test_wots_tamper_pk_seed);
     RUN(test_wots_wrong_index);
     RUN(test_wots_wrong_height);
+    RUN(test_wots_wrong_tree_balanced);
+    RUN(test_wots_wrong_tree_depth);
+    RUN(test_wots_wrong_tree_balanced_depth_zero);
     return failures;
 }
