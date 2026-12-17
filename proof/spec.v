@@ -98,6 +98,15 @@ Definition base_2b (x : seq UInt8) (b outlen : nat) : seq nat :=
       (nseq outlen 0, 0, 0, 0) (iota 0 outlen) in
   baseb.
 
+(*  Coordinate bounds  *)
+
+(* The implementation rejects FXMSS coordinates outside these ranges: node_height <= height, node_index < 2^(height - node_height), and leaf_height < height, where [height] is FXMSS_HEIGHT. FXMSS definitions must require this before computing a result. *)
+Definition fxmss_coord_ok (height node_height node_index : nat) : bool :=
+  (node_height <= height) && (node_index < 2 ^ (height - node_height)).
+
+(* An XMSS node index is serialised as a 32-bit word, so it must stay below 2^32 for packed addresses to be injective within one address type. *)
+Definition xmss_index_ok (p : nat) : bool := p < 2 ^ 32.
+
 (*  Parameters  *)
 Definition WOTS_C_CHAIN_BITS : nat := 4.
 
