@@ -29,6 +29,12 @@ Import GRing.Theory Num.Theory Order.POrderTheory.
 Close Scope package_scope.
 Close Scope sep_scope.
 
+(* Note on the quantum SM-TCR terms below. In the security analysis the quantum
+   parameter-search term of the SM-TCR bound is 4q/sqrt(|P|), where q is the
+   number of queries and |P| the size of the parameter space. It is linear in q
+   over sqrt(|P|). The earlier form 4*sqrt(q/|P|) is smaller by a factor of
+   sqrt(q) for q > 1 and must not be used. Any figure derived from this term
+   has to be evaluated with 4q/sqrt(|P|). *)
 Theorem shrincs_correct_and_secure :
   (forall (message_digest : Bytes 32) (sk_seed pk_seed : Bytes 16)
           (node_height : UInt8) (node_index : UInt64)
