@@ -12,7 +12,7 @@ if ! [ -s "$names" ]; then
 fi
 
 while IFS= read -r theorem; do
-  if ! grep -q "^Check ($theorem :" "$statement"; then
+  if ! grep -q "^let t := type of @$theorem in" "$statement"; then
     printf 'Statement pin missing for %s in %s\n' "$theorem" "$statement" >&2
     exit 1
   fi
