@@ -61,6 +61,22 @@ EOF
 expect_rejected awk -f audit/declarations.awk "$temporary/hidden.v"
 grep -q 'assumption declared: Axiom hidden : True' "$temporary/rejected.out"
 
+# Commands that can add an axiom or pull in unscanned code without using one
+# of the assumption keywords must be rejected.
+while IFS='|' read -r fixture expected; do
+  printf '%s\n' "$fixture" > "$temporary/bypass.v"
+  expect_rejected awk -f audit/declarations.awk "$temporary/bypass.v"
+  grep -qF "command can add axioms or unscanned code: $expected" "$temporary/rejected.out"
+done <<'EOF'
+Load "other.v".|Load STRING
+Local Load Verbose other.|Load Verbose other
+Declare Instance hidden : Rep.|Declare Instance hidden : Rep
+Declare Module M : S.|Declare Module M : S
+Elpi Command hidden.|Elpi Command hidden
+Require Import Stdlib.Compat.AdmitAxiom.|Require Import Stdlib.Compat.AdmitAxiom
+From Stdlib.Compat Require Import AdmitAxiom.|From Stdlib.Compat Require Import AdmitAxiom
+EOF
+
 mkdir -p "$temporary/internal/common"
 cat > "$temporary/internal/common/machine.v" <<'EOF'
 Module Type WORDSIZE.
