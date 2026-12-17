@@ -6,6 +6,9 @@ function reject(message) {
 }
 
 function imports_internal_module(text,    prefix, modules, module_count, module_index) {
+  gsub(/[()-]/, " & ", text)
+  gsub(/ +/, " ", text)
+  sub(/^ /, "", text)
   prefix = ""
   if (text ~ /^From [^ ]+ Require /) {
     split(text, modules, " ")
@@ -22,11 +25,16 @@ function imports_internal_module(text,    prefix, modules, module_count, module_
   return 0
 }
 
-function declaration(    text, depth, attribute_index, character) {
+function declaration(    text, depth, attribute_index, character, marker) {
   text = command
   gsub(/[[:space:]]+/, " ", text)
   sub(/^ /, "", text)
   sub(/ $/, "", text)
+  # Bullets and braces are whole sentences without a period, so the next
+  # command is joined to them. Strip them (and selector braces such as
+  # "1: {") before looking at the keyword.
+  marker = "^([-+*]+|[{}]|[0-9][0-9, -]* ?: ?[{]) ?"
+  while (text ~ marker) sub(marker, "", text)
   while (text ~ /^(#\[|Local |Global |Polymorphic |Monomorphic |Time |Timeout [0-9]+ |Redirect STRING )/) {
     if (text ~ /^#\[/) {
       depth = 1
@@ -45,7 +53,7 @@ function declaration(    text, depth, attribute_index, character) {
 
   if (forbid_internal && imports_internal_module(text))
     reject("internal import in public definition: " text)
-  if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses) /) return
+  if (text !~ /^(Axioms?|Conjectures?|Parameters?|Variables?|Hypothesis|Hypotheses|Context)([^A-Za-z0-9_']|$)/) return
   reject("assumption declared: " text)
 }
 

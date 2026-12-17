@@ -104,7 +104,8 @@ $hits"
 # ---- gate 2: no declared assumptions --------------------------------------
 # Scan complete commands after removing nested comments and strings.
 # Attributes and declaration modifiers can span lines.
-# Variable and Context declarations are exempt, including section binders.
+# Variable(s) and Context are rejected like the other assumption keywords,
+# and a command written after a bullet or brace is still scanned.
 if ! hits=$(awk -f "$AUDIT/declarations.awk" "${sources[@]}"); then
   fail "gate 2" "$hits"
 fi
