@@ -15,14 +15,40 @@
 #
 # The checkout must be at PINNED_COMMIT with impl/shrincs.py unmodified. Any
 # other state is refused, because proof/spec.v transcribes exactly that file.
+#
+# Python 3.11 or later is required: the pinned reference calls int.to_bytes and
+# int.from_bytes without a byteorder argument, which older versions reject.
+#
+# The git checks only look at the reference checkout. Interpreter startup code
+# (site hooks, .pth files, sitecustomize) and files next to this script that
+# are named like standard library modules are outside those checks. So the
+# script re-runs itself in isolated mode, refuses such neighbouring files, and
+# finally compares the source it executes with the pinned git blob. The source
+# is compiled from the bytes that were checked, so no bytecode cache is used.
+
+import sys
+
+# Re-run in isolated mode (no site startup, no script directory or environment
+# on the module search path) before importing anything else. The script
+# directory is dropped from the search path first, so that even the import of
+# os below cannot pick up a neighbouring file.
+if __name__ == "__main__" and not sys.flags.isolated:
+    del sys.path[0]
+    import os
+    os.execv(sys.executable, [sys.executable, "-I", "-S", __file__, *sys.argv[1:]])
 
 import argparse
+import ast
 import hashlib
-import importlib.util
 import subprocess
-import sys
+import types
 from pathlib import Path
 
+if sys.version_info < (3, 11):
+    sys.exit("gen_vectors.py needs Python 3.11 or later: the pinned reference "
+             "omits the byteorder argument of int.to_bytes and int.from_bytes")
+
+HERE = Path(__file__).resolve().parent
 PINNED_COMMIT = "86cfca6ddcf79da87cd9a6d0ddc388cf43176b95"
 REFERENCE = "impl/shrincs.py"
 
@@ -37,18 +63,42 @@ def git(repository, *arguments):
     return result.stdout.strip()
 
 
-def load_reference(repository):
+def git_blob_id(data):
+    """The id git gives a file with these exact bytes."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def imported_modules(source):
+    """Top-level names of the modules that the given Python source imports."""
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def load_reference(repository, script_dir=HERE):
     head = git(repository, "rev-parse", "HEAD")
     if head != PINNED_COMMIT:
         sys.exit(f"{repository} is at {head}, but the vectors are pinned to {PINNED_COMMIT}")
     if git(repository, "status", "--porcelain", "--", REFERENCE):
         sys.exit(f"{repository}/{REFERENCE} differs from the pinned commit")
     path = Path(repository) / REFERENCE
-    spec = importlib.util.spec_from_file_location("shrincs", path)
-    if spec is None or spec.loader is None:
-        sys.exit(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    source = path.read_bytes()
+    if git_blob_id(source) != git(repository, "rev-parse", f"{PINNED_COMMIT}:{REFERENCE}"):
+        sys.exit(f"{path} does not match the pinned blob at {PINNED_COMMIT}")
+    for name in sorted(imported_modules(source)):
+        for candidate in (Path(script_dir) / f"{name}.py", Path(script_dir) / name):
+            if candidate.exists():
+                sys.exit(f"{candidate} would shadow the module '{name}' that the reference imports")
+    # Compile the checked bytes directly: no import machinery, no bytecode cache.
+    sys.dont_write_bytecode = True
+    module = types.ModuleType("shrincs")
+    module.__file__ = str(path)
+    sys.modules["shrincs"] = module
+    exec(compile(source, str(path), "exec"), module.__dict__)
     return module
 
 
@@ -173,7 +223,7 @@ def generate(s):
         w.case("wots_c_pubkey_from_sig",
                [("signature", signature), ("message_digest", digest), ("pk_seed", pk_seed)]
                + anchor, recovered)
-        bad = rejected.to_bytes(2) + signature[2:]
+        bad = rejected.to_bytes(2, "big") + signature[2:]
         assert s.wots_c_pubkey_from_sig(bad, digest, pk_seed, height, index) is None
         w.case("wots_c_pubkey_from_sig",
                [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
