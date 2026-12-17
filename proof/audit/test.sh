@@ -221,4 +221,30 @@ printf 'Print Assumptions other.\n' > "$temporary/gate3/audit/probe.v"
 expect_rejected bash "$temporary/gate3/audit/check.sh" "$temporary/tracked3.txt"
 grep -q 'AUDIT FAIL (gate 3): audit/probe.v does not probe claim' "$temporary/rejected.out"
 
+# Gate 4 refuses a theorem whose assumption cone holds a name that
+# allowed.txt does not list, and any query output it cannot classify.
+mkdir -p "$temporary/gate4/audit"
+cp audit/check.sh audit/declarations.awk "$temporary/gate4/audit/"
+printf 'Theorem claim : True.\nProof. exact I. Qed.\n' > "$temporary/gate4/theorem.v"
+touch "$temporary/gate4/theorem.vo"
+printf 'proof/theorem.v\n' > "$temporary/tracked4.txt"
+printf 'allowed_axiom # reviewed\n' > "$temporary/gate4/audit/allowed.txt"
+cat > "$temporary/gate4/audit/probe.v" <<'EOF'
+Axiom unlisted : False.
+Theorem claim : False.
+Proof. exact unlisted. Qed.
+Print Assumptions claim.
+EOF
+expect_rejected bash "$temporary/gate4/audit/check.sh" "$temporary/tracked4.txt"
+grep -q 'AUDIT FAIL (gate 4): assumption(s) in the theorem cone' "$temporary/rejected.out"
+grep -q '^unlisted$' "$temporary/rejected.out"
+cat > "$temporary/gate4/audit/probe.v" <<'EOF'
+Theorem claim : True.
+Proof. exact I. Qed.
+Locate nat.
+Print Assumptions claim.
+EOF
+expect_rejected bash "$temporary/gate4/audit/check.sh" "$temporary/tracked4.txt"
+grep -q 'AUDIT FAIL (gate 4): unrecognized output' "$temporary/rejected.out"
+
 printf 'Audit regression tests passed.\n'
