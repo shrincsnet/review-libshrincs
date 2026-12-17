@@ -10,10 +10,22 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Array-parameter qualifiers: C99 gets `[static restrict N]` (non-NULL, at least N elements,
+   non-aliasing); C++ does not allow those inside brackets, so it gets a plain `[N]`. */
+#ifdef __cplusplus
+#define SHRINCS_ARR(n) n
+#else
+#define SHRINCS_ARR(n) static restrict n
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* WOTS+C (grinding / constant-sum Winternitz) as used for the SHRINCS stateful (FXMSS) leaf:
    n = 16, w = 16, chain_count = 32.  Instead of a Winternitz checksum, signing grinds a 16-bit
    counter until the 32-byte message digest maps to chain_count base-w digits whose sum equals a
-   fixed target (240 = floor(32 * 15 / 2)); the counter is prepended to the signature.  Every
+   fixed target (240 = ceildiv(32 * 15, 2)); the counter is prepended to the signature.  Every
    tweakable hash is SHA-256 truncated to 16 bytes over pk_seed || zeros(48) || ADRS || M.
 
    The three functions below are wots_c_pubkey_gen, wots_c_sign and wots_c_pubkey_from_sig of
@@ -45,9 +57,9 @@ enum shrincs_status {
 
 /* WOTS+C public-key generation: iterate every chain to its last index, then T_sf-compress
    the 32 tips to a single 16-byte public key. */
-void shrincs_wots_c_pubkey_gen(uint8_t pk[static restrict SHRINCS_WOTS_PK_BYTES],
-                               const uint8_t sk_seed[static restrict SHRINCS_WOTS_SK_SEED_BYTES],
-                               const uint8_t pk_seed[static restrict SHRINCS_WOTS_PK_SEED_BYTES],
+void shrincs_wots_c_pubkey_gen(uint8_t pk[SHRINCS_ARR(SHRINCS_WOTS_PK_BYTES)],
+                               const uint8_t sk_seed[SHRINCS_ARR(SHRINCS_WOTS_SK_SEED_BYTES)],
+                               const uint8_t pk_seed[SHRINCS_ARR(SHRINCS_WOTS_PK_SEED_BYTES)],
                                uint8_t node_height,
                                uint64_t node_index,
                                bool tree_balanced,
@@ -57,10 +69,10 @@ void shrincs_wots_c_pubkey_gen(uint8_t pk[static restrict SHRINCS_WOTS_PK_BYTES]
    up to its index; the 16-bit counter is prepended to the signature.  Returns SHRINCS_OK,
    or SHRINCS_SIGN_FAILED if grinding is exhausted, in which case signature is
    unspecified. */
-int shrincs_wots_c_sign(uint8_t signature[static restrict SHRINCS_WOTS_SIG_BYTES],
-                        const uint8_t message_digest[static restrict SHRINCS_WOTS_MSG_BYTES],
-                        const uint8_t sk_seed[static restrict SHRINCS_WOTS_SK_SEED_BYTES],
-                        const uint8_t pk_seed[static restrict SHRINCS_WOTS_PK_SEED_BYTES],
+int shrincs_wots_c_sign(uint8_t signature[SHRINCS_ARR(SHRINCS_WOTS_SIG_BYTES)],
+                        const uint8_t message_digest[SHRINCS_ARR(SHRINCS_WOTS_MSG_BYTES)],
+                        const uint8_t sk_seed[SHRINCS_ARR(SHRINCS_WOTS_SK_SEED_BYTES)],
+                        const uint8_t pk_seed[SHRINCS_ARR(SHRINCS_WOTS_PK_SEED_BYTES)],
                         uint8_t node_height,
                         uint64_t node_index,
                         bool tree_balanced,
@@ -71,11 +83,15 @@ int shrincs_wots_c_sign(uint8_t signature[static restrict SHRINCS_WOTS_SIG_BYTES
    T_sf-compresses to the 16-byte public key the signature commits to and returns
    SHRINCS_OK.  The caller compares pk with the expected public key.  On
    SHRINCS_VERIFY_FAILED pk is unspecified. */
-int shrincs_wots_c_pubkey_from_sig(uint8_t pk[static restrict SHRINCS_WOTS_PK_BYTES],
-                                   const uint8_t signature[static restrict SHRINCS_WOTS_SIG_BYTES],
-                                   const uint8_t message_digest[static restrict SHRINCS_WOTS_MSG_BYTES],
-                                   const uint8_t pk_seed[static restrict SHRINCS_WOTS_PK_SEED_BYTES],
+int shrincs_wots_c_pubkey_from_sig(uint8_t pk[SHRINCS_ARR(SHRINCS_WOTS_PK_BYTES)],
+                                   const uint8_t signature[SHRINCS_ARR(SHRINCS_WOTS_SIG_BYTES)],
+                                   const uint8_t message_digest[SHRINCS_ARR(SHRINCS_WOTS_MSG_BYTES)],
+                                   const uint8_t pk_seed[SHRINCS_ARR(SHRINCS_WOTS_PK_SEED_BYTES)],
                                    uint8_t node_height,
                                    uint64_t node_index);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
