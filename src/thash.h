@@ -41,7 +41,8 @@ void shrincs_adrs_pack(uint8_t addr[SHRINCS_THASH_ADDR_BYTES],
 /* The SHRINCS tweakable hash:
      out := SHA256(pk_seed || zeros(48) || addr || msg[:msglen])[:16].
    Reads addr and msg; does not mutate them. [out] must not alias [msg].
-   Requires msglen <= SHRINCS_THASH_MAX_MSG. */
+   Callers must keep msglen <= SHRINCS_THASH_MAX_MSG. If a larger msglen is
+   passed anyway, [out] is set to all zeros and no input is read. */
 void shrincs_thash(uint8_t out[SHRINCS_THASH_OUT_BYTES],
                    const uint8_t pk_seed[SHRINCS_THASH_OUT_BYTES],
                    const uint8_t addr[SHRINCS_THASH_ADDR_BYTES],
