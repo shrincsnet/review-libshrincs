@@ -73,4 +73,7 @@ void shrincs_thash(uint8_t out[SHRINCS_THASH_OUT_BYTES],
     shrincs_memcpy(buf + THASH_AT_MSG, msg, msglen);
     shrincs_sha256(hash, buf, THASH_AT_MSG + msglen);
     shrincs_memcpy(out, hash, SHRINCS_THASH_OUT_BYTES);
+    /* buf may hold a copy of sk_seed (the PRF message); erase it. */
+    shrincs_secure_zero(buf, sizeof buf);
+    shrincs_secure_zero(hash, sizeof hash);
 }
