@@ -13,6 +13,7 @@
 #ifndef SHRINCS_THASH_H
 #define SHRINCS_THASH_H
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -25,6 +26,13 @@
    bytes -- the largest message today). Bump this one constant as full
    SHRINCS adds larger messages (or switch to a streaming SHA-256). */
 #define SHRINCS_THASH_MAX_MSG 512
+
+/* The cap must be a plain, positive int constant (never a size_t expression
+   that could wrap) and must leave room for the 86-byte preimage header. */
+_Static_assert(sizeof(SHRINCS_THASH_MAX_MSG) == sizeof(int), "SHRINCS_THASH_MAX_MSG must be an int constant");
+_Static_assert(SHRINCS_THASH_MAX_MSG > 0, "SHRINCS_THASH_MAX_MSG must be positive");
+_Static_assert(SHRINCS_THASH_MAX_MSG <= INT_MAX - (SHRINCS_THASH_OUT_BYTES + SHRINCS_THASH_PKSEED_PAD + SHRINCS_THASH_ADDR_BYTES),
+               "SHRINCS_THASH_MAX_MSG plus the preimage header must fit in int");
 
 /* Address.pack of the reference:
      addr := height(1) || index(8) || address_type(1) || word1(4) || word2(4) || word3(4),
@@ -41,7 +49,10 @@ void shrincs_adrs_pack(uint8_t addr[SHRINCS_THASH_ADDR_BYTES],
 /* The SHRINCS tweakable hash:
      out := SHA256(pk_seed || zeros(48) || addr || msg[:msglen])[:16].
    Reads addr and msg; does not mutate them. [out] must not alias [msg].
-   Requires msglen <= SHRINCS_THASH_MAX_MSG. */
+   Contract: msglen <= SHRINCS_THASH_MAX_MSG. A longer msglen is rejected
+   without reading msg: out is set to all zeros and the function returns.
+   Callers must not pass over-long input; the check only keeps the internal
+   stack buffer from overflowing. */
 void shrincs_thash(uint8_t out[SHRINCS_THASH_OUT_BYTES],
                    const uint8_t pk_seed[SHRINCS_THASH_OUT_BYTES],
                    const uint8_t addr[SHRINCS_THASH_ADDR_BYTES],
