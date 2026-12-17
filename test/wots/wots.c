@@ -677,6 +677,16 @@ static enum test_status tampered(enum tamper what)
             in.node_height ^= 1;
             break;
     }
+    if (what == TAMPER_CHAIN) {
+        /* Only a chain byte changed, so the counter is still valid: recovery must succeed and
+           return a different key. An early failure here would be a bug, not a pass. */
+        uint8_t recovered[SHRINCS_WOTS_PK_BYTES];
+        if (shrincs_wots_c_pubkey_from_sig(
+                recovered, signature, in.message_digest, in.pk_seed, in.node_height, in.node_index) != SHRINCS_OK) {
+            return T_FAIL;
+        }
+        return memcmp(recovered, pk, sizeof recovered) == 0 ? T_FAIL : T_OK;
+    }
     return verifies(pk, signature, &in) ? T_FAIL : T_OK;
 }
 
