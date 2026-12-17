@@ -64,18 +64,25 @@ static int hex_decode(const char *src, uint8_t *dst, size_t n)
     return 0;
 }
 
-/* Parse a NIST CAVS .rsp file and run every Len/Msg/MD triple through shrincs_sha256.
+/* What a given response file must contain: the exact number of vectors and the
+   inclusive range of message lengths (in bits). */
+struct cavs_spec {
+    int count;
+    unsigned long min_bits;
+    unsigned long max_bits;
+};
+
+enum cavs_state { CAVS_WANT_LEN, CAVS_WANT_MSG, CAVS_WANT_MD };
+
+/* Parse a NIST CAVS .rsp stream and run every Len/Msg/MD triple through shrincs_sha256.
+   Each record must be Len, then Msg, then MD, each exactly once. The bit length
+   must lie in the spec's range and the total must equal spec->count.
    Returns the number of vectors checked via *out, and:
-     -1 = parse error / digest mismatch
-      0 = file not present
+     -1 = parse error / structure error / digest mismatch / count or range mismatch
       1 = all vectors checked. */
-static int run_sha256_cavs(const char *path, int *out)
+static int run_sha256_cavs_stream(FILE *f, const struct cavs_spec *spec, int *out)
 {
     *out = 0;
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        return 0;
-    }
 
     char *line = NULL;
     size_t line_cap = 0;
@@ -84,6 +91,7 @@ static int run_sha256_cavs(const char *path, int *out)
     size_t cur_len = 0;
     int rc = 1;
     int count = 0;
+    enum cavs_state state = CAVS_WANT_LEN;
 
     ssize_t n;
     while ((n = getline(&line, &line_cap, f)) > 0) {
@@ -92,11 +100,20 @@ static int run_sha256_cavs(const char *path, int *out)
         }
         if (strncmp(line, "Len = ", 6) == 0) {
             char *end = NULL;
+            if (state != CAVS_WANT_LEN) {
+                rc = -1;
+                break;
+            }
             unsigned long bits = strtoul(line + 6, &end, 10);
             if (end == line + 6 || (*end != '\0' && *end != '\n' && *end != '\r')) {
                 rc = -1;
                 break;
             }
+            if (bits % 8 != 0 || bits < spec->min_bits || bits > spec->max_bits) {
+                rc = -1;
+                break;
+            }
+            state = CAVS_WANT_MSG;
             cur_len = bits / 8;
             if (cur_len > msg_cap) {
                 uint8_t *p = realloc(msg, cur_len);
@@ -108,12 +125,21 @@ static int run_sha256_cavs(const char *path, int *out)
                 msg_cap = cur_len;
             }
         } else if (strncmp(line, "Msg = ", 6) == 0) {
+            if (state != CAVS_WANT_MSG) {
+                rc = -1;
+                break;
+            }
             if (cur_len && hex_decode(line + 6, msg, cur_len)) {
                 rc = -1;
                 break;
             }
+            state = CAVS_WANT_MD;
         } else if (strncmp(line, "MD = ", 5) == 0) {
             uint8_t expected[32];
+            if (state != CAVS_WANT_MD) {
+                rc = -1;
+                break;
+            }
             if (hex_decode(line + 5, expected, 32)) {
                 rc = -1;
                 break;
@@ -128,13 +154,72 @@ static int run_sha256_cavs(const char *path, int *out)
                 break;
             }
             count++;
+            state = CAVS_WANT_LEN;
         }
     }
     free(msg);
     free(line);
-    (void)fclose(f);
+    if (rc == 1 && (state != CAVS_WANT_LEN || count != spec->count)) {
+        rc = -1;
+    }
     *out = count;
     return rc;
+}
+
+/* Open `path` and parse it. Returns 0 if the file is not present, otherwise
+   the result of run_sha256_cavs_stream. */
+static int run_sha256_cavs(const char *path, const struct cavs_spec *spec, int *out)
+{
+    *out = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        return 0;
+    }
+    int rc = run_sha256_cavs_stream(f, spec, out);
+    (void)fclose(f);
+    return rc;
+}
+
+/* Run the stream parser over an in-memory response body. */
+static int run_sha256_cavs_text(const char *text, const struct cavs_spec *spec, int *out)
+{
+    FILE *f = tmpfile();
+    if (!f) {
+        *out = 0;
+        return -1;
+    }
+    (void)fputs(text, f);
+    rewind(f);
+    int rc = run_sha256_cavs_stream(f, spec, out);
+    (void)fclose(f);
+    return rc;
+}
+
+static enum test_status test_sha256_cavs_rejects_duplicate_md(void)
+{
+    static const char good[] =
+        "Len = 0\nMsg = 00\n"
+        "MD = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n";
+    static const char dup[] =
+        "Len = 0\nMsg = 00\n"
+        "MD = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"
+        "MD = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n";
+    const struct cavs_spec one = {1, 0, 512};
+    const struct cavs_spec two = {2, 0, 512};
+    int n = 0;
+
+    /* Control: a well-formed single record is accepted. */
+    if (run_sha256_cavs_text(good, &one, &n) != 1 || n != 1) {
+        return T_FAIL;
+    }
+    /* A repeated MD line must be rejected, even if the count would match. */
+    if (run_sha256_cavs_text(dup, &one, &n) != -1) {
+        return T_FAIL;
+    }
+    if (run_sha256_cavs_text(dup, &two, &n) != -1) {
+        return T_FAIL;
+    }
+    return T_OK;
 }
 
 int run_sha256_tests(void)
@@ -143,24 +228,37 @@ int run_sha256_tests(void)
     (void)printf("sha256\n");
     RUN(test_sha256_empty);
     RUN(test_sha256_abc);
+    RUN(test_sha256_cavs_rejects_duplicate_md);
 
     static const struct {
         const char *name;
         const char *path;
+        struct cavs_spec spec;
     } cavs[] = {
-        {"test_sha256_cavs_short", "test/sha256/vectors/SHA256ShortMsg.rsp"},
-        {"test_sha256_cavs_long", "test/sha256/vectors/SHA256LongMsg.rsp"},
+        {"test_sha256_cavs_short", "test/sha256/vectors/SHA256ShortMsg.rsp", {65, 0, 512}},
+        {"test_sha256_cavs_long", "test/sha256/vectors/SHA256LongMsg.rsp", {64, 1304, 51200}},
     };
     for (size_t i = 0; i < sizeof cavs / sizeof cavs[0]; i++) {
         int kat_n = 0;
-        int rc = run_sha256_cavs(cavs[i].path, &kat_n);
+        int rc = run_sha256_cavs(cavs[i].path, &cavs[i].spec, &kat_n);
         if (rc == 0) {
             (void)printf("  %-28s ... SKIP (file not present)\n", cavs[i].name);
-        } else if (rc == 1 && kat_n > 0) {
+        } else if (rc == 1 && kat_n == cavs[i].spec.count) {
             (void)printf("  %-28s ... ok (%d vectors)\n", cavs[i].name, kat_n);
         } else {
             (void)printf("  %-28s ... FAIL (after %d ok)\n", cavs[i].name, kat_n);
             failures++;
+            continue;
+        }
+        if (rc == 1) {
+            /* Parsing a file with the other file's expectations must fail. */
+            int swap_n = 0;
+            int swapped =
+                run_sha256_cavs(cavs[i].path, &cavs[(i + 1) % 2].spec, &swap_n);
+            if (swapped != -1) {
+                (void)printf("  %-28s ... FAIL (swapped paths accepted)\n", cavs[i].name);
+                failures++;
+            }
         }
     }
     return failures;
