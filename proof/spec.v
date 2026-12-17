@@ -6,7 +6,7 @@
 
 (** * Shrincs.spec: the WOTS+C slice of the SHRINCS reference
 
-    A transcription of impl/shrincs.py from shrincs-bip, branch easy-formalization-arithmetic, commit 86cfca6ddcf79da87cd9a6d0ddc388cf43176b95. Read it side by side with that file. Sections, names, parameter order and loop structure are the Python's. Only what WOTS+C uses is transcribed: the stateless path, FXMSS, HMAC and [xor] are left out.
+    A transcription of impl/shrincs.py from shrincs-bip, branch easy-formalization-arithmetic, commit 86cfca6ddcf79da87cd9a6d0ddc388cf43176b95. Read it side by side with that file. Sections, names, parameter order and loop structure are the Python's. Only what WOTS+C uses is transcribed: the stateless path, FXMSS, HMAC and [xor] are left out. The structure checks on tree shape and depth, and the range checks on tree heights and indices, that the Python applies at the entry of the keygen, signing and tree algorithms belong with those algorithms. They must be transcribed together with them when they are added to this file.
 
     How the Python is rendered:
 
