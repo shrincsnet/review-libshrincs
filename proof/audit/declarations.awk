@@ -45,7 +45,7 @@ function declaration(    text, depth, attribute_index, character) {
 
   if (forbid_internal && imports_internal_module(text))
     reject("internal import in public definition: " text)
-  if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses) /) return
+  if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses)([ ({]|$)/) return
   reject("assumption declared: " text)
 }
 
