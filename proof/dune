@@ -77,15 +77,17 @@
 ; What git tracks under proof/. The audit refuses a source that is compiled
 ; into the theory without being tracked. Git's index is not a file Dune can
 ; watch, so the list is rewritten on every build. Dune hides the repository
-; from sandboxed actions, so git is pointed at it through INSIDE_DUNE, the
-; absolute path of the build context, which sits two levels below the root.
+; from sandboxed actions, so git is pointed at the source root through
+; DUNE_SOURCEROOT. If that is unset, fall back to INSIDE_DUNE, the build
+; context, which sits two levels below the root only under the default
+; build directory.
 (rule
  (target tracked-sources.txt)
  (deps (universe))
  (action
   (with-stdout-to
    %{target}
-   (system "git -C \"$INSIDE_DUNE/../..\" ls-files -- 'proof/*.v'"))))
+   (system "git -C \"${DUNE_SOURCEROOT:-$INSIDE_DUNE/../..}\" ls-files -- 'proof/*.v'"))))
 
 ; The honesty gate, run in a sandbox that holds every source the theory
 ; compiled, every object, and the audit's own files. The report is the trust

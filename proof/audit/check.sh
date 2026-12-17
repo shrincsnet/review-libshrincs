@@ -40,7 +40,7 @@
 # per-entry provenance comments.
 # ============================================================================
 
-set -u
+set -euo pipefail
 cd "$(dirname "$0")/.."   # audit/ -> proof/
 
 AUDIT=audit
@@ -52,7 +52,7 @@ PINNED=$AUDIT/pinned.names
 # Gates 4 and 5 compile standalone files that are deliberately outside the
 # theory, so they get the load path and the warning flags by hand.  Keep the
 # -w list in sync with the flags of the theory in proof/dune.
-COQFLAGS=(-q -Q . Shrincs -w -notation-overridden,-ambiguous-paths)
+COQFLAGS=(-q -Q . Shrincs -w -deprecated-from-Coq,-notation-overridden,-ambiguous-paths,-notation-incompatible-format)
 
 fail() { printf 'AUDIT FAIL (%s): %s\n' "$1" "$2" >&2; exit 1; }
 
@@ -97,7 +97,7 @@ done < <(find . -name '*.vo' -not -path "./$AUDIT/*" | sort)
 
 # ---- gate 1: proof gaps ----------------------------------------------------
 GAP_RE='(^|[^A-Za-z_.])(Admitted|admit|give_up)\.'
-hits=$(grep -nE "$GAP_RE" "${sources[@]}")
+hits=$(grep -nE "$GAP_RE" "${sources[@]}" || true)
 [ -n "$hits" ] && fail "gate 1" "proof gap:
 $hits"
 
@@ -127,11 +127,18 @@ done < "$PINNED"
 # ---- gate 4: cone diff -----------------------------------------------------
 found=$AUDIT/probe.found
 if ! coqc "${COQFLAGS[@]}" "$PROBE" > "$AUDIT/probe.out" 2>&1; then
-  grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" >&2
+  grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" >&2 || true
   fail "gate 4" "$PROBE does not compile"
 fi
 grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" \
-  | awk '/^[A-Za-z_][^[:space:]]* : / { print $1 }' | sort -u > "$found"
+  > "$AUDIT/probe.clean" || true
+# Every line of the query output must be one we understand: an axiom entry,
+# its indented continuation, or one of the two fixed headers. Anything else
+# (for example a note about an unsafe universe setting) fails the gate.
+unexpected=$(awk '/^[[:space:]]/ { next } /^$/ { next } /^Axioms:$/ { next } /^Closed under the global context$/ { next } /^[A-Za-z_][^[:space:]]* :( |$)/ { next } { print }' "$AUDIT/probe.clean")
+[ -z "$unexpected" ] || fail "gate 4" "unrecognized output from $PROBE:
+$unexpected"
+awk '/^[A-Za-z_][^[:space:]]* :( |$)/ { print $1 }' "$AUDIT/probe.clean" | sort -u > "$found"
 
 # allowed.txt -> bare names: drop `#` comments (whole-line and trailing) and
 # the [section] headers, which are human navigation only.  Unlike the old
