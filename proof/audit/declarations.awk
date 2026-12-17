@@ -22,7 +22,8 @@ function imports_internal_module(text,    prefix, modules, module_count, module_
   return 0
 }
 
-function declaration(    text, depth, attribute_index, character) {
+function declaration(    text, depth, attribute_index, character, is_local, attribute) {
+  is_local = 0
   text = command
   gsub(/[[:space:]]+/, " ", text)
   sub(/^ /, "", text)
@@ -36,15 +37,22 @@ function declaration(    text, depth, attribute_index, character) {
         if (character == "]") depth--
       }
       if (depth) { reject("unclosed declaration attribute"); return }
+      attribute = substr(text, 1, attribute_index - 1)
+      if (attribute ~ /(^|[^A-Za-z_])local([^A-Za-z_]|$)/) is_local = 1
       text = substr(text, attribute_index)
       sub(/^ */, "", text)
     } else if (text ~ /^Timeout /) sub(/^Timeout [0-9]+ +/, "", text)
     else if (text ~ /^Redirect /) sub(/^Redirect STRING +/, "", text)
-    else sub(/^[A-Za-z]+ +/, "", text)
+    else {
+      if (text ~ /^Local /) is_local = 1
+      sub(/^[A-Za-z]+ +/, "", text)
+    }
   }
 
   if (forbid_internal && imports_internal_module(text))
     reject("internal import in public definition: " text)
+  if (text ~ /^(Opaque|Strategy) / && !is_local)
+    reject("non-local opacity change: " text)
   if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses) /) return
   reject("assumption declared: " text)
 }

@@ -61,6 +61,32 @@ EOF
 expect_rejected awk -f audit/declarations.awk "$temporary/hidden.v"
 grep -q 'assumption declared: Axiom hidden : True' "$temporary/rejected.out"
 
+# Opacity changes that persist across modules can hide a game from the
+# Gate 7 classifier, so only local ones are accepted.
+while IFS= read -r opacity; do
+  printf '%s\n' "$opacity" > "$temporary/opacity.v"
+  expect_rejected awk -f audit/declarations.awk "$temporary/opacity.v"
+  grep -q 'non-local opacity change:' "$temporary/rejected.out"
+done <<'EOF'
+Opaque hidden.
+Global Opaque hidden.
+#[global] Opaque hidden.
+Strategy opaque [hidden].
+Global Strategy opaque [hidden].
+Timeout 5 Global Opaque hidden.
+EOF
+while IFS= read -r opacity; do
+  printf '%s\n' "$opacity" > "$temporary/opacity.v"
+  awk -f audit/declarations.awk "$temporary/opacity.v"
+done <<'EOF'
+Local Opaque hidden.
+#[local] Opaque hidden.
+#[local] Strategy opaque [hidden].
+Local Strategy 1 [hidden].
+Global Transparent hidden.
+Typeclasses Opaque hidden.
+EOF
+
 mkdir -p "$temporary/internal/common"
 cat > "$temporary/internal/common/machine.v" <<'EOF'
 Module Type WORDSIZE.
