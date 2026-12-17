@@ -599,8 +599,9 @@ static enum test_status test_wots_self_roundtrip(void)
     return roundtrip(&in);
 }
 
-/* All-zero digest: an extreme digit distribution the grinding must still push to the constant
-   target sum. */
+/* All-zero digest bytes: check that an unusual digest signs and verifies. The digest is only an
+   input to the grinding hash and the digits come from that hash's output, so this does not
+   exercise an extreme digit distribution. */
 static enum test_status test_wots_msg_all_zero(void)
 {
     struct wots_inputs in;
@@ -611,7 +612,8 @@ static enum test_status test_wots_msg_all_zero(void)
     return roundtrip(&in);
 }
 
-/* All-0xff digest: the opposite extreme distribution. */
+/* All-0xff digest bytes: the same check as above with the opposite unusual digest. Like the
+   all-zero case, it does not control the digits, which come from the grinding hash output. */
 static enum test_status test_wots_msg_all_ff(void)
 {
     struct wots_inputs in;

@@ -29,8 +29,9 @@
  *
  * `out` must point to 32 writable bytes and MUST NOT OVERLAP `in`;
  * that is what the two `restrict` qualifiers say, and the funspec
- * (proof/sha256.v's spec_sha256) says the same thing via
+ * (spec_sha256 in proof/contracts.v) says the same thing via
  * the separating conjunction between its two `data_at` clauses in SEP.
+ * The digest function that contract refers to is defined in proof/sha256.v.
  *
  * `in` must be a valid pointer even when `inlen` is 0 (it is never
  * dereferenced in that case, but the funspec's precondition still
