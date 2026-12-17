@@ -49,6 +49,10 @@ Record thf := {
   th_dN  : dist th_N
 }.
 
+(* Lemmas over an arbitrary khf that rely on a lazily sampled output being
+   present (for example the ITSR read classification lemmas) must take an
+   explicit LosslessCode (kh_dN F) hypothesis. Without it the sampler may
+   fail, and those lemmas do not hold for arbitrary khf. *)
 Record khf := {
   kh_K : choice_type ;
   kh_M : choice_type ;
