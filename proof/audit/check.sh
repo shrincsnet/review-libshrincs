@@ -65,6 +65,13 @@ TRACKED=$1
 # audit's own two queries, plus the Clight programs it generates from the C.
 # Those are exactly the .v files of this directory, and they are what the
 # gates read.
+# Only probe.v and statement.v (matching proof/dune) may live under audit/;
+# any other .v there is compiled into the theory yet skipped by the gates.
+extra_audit=$(find "./$AUDIT" \( -name '*.v' -o -name '*.vo' \) \
+  -not -path "./$AUDIT/probe.v" -not -path "./$AUDIT/statement.v" \
+  -not -path "./$AUDIT/probe.vo" -not -path "./$AUDIT/statement.vo" | sort)
+[ -z "$extra_audit" ] || fail "gate 0" "unexpected .v/.vo under $AUDIT/ (only probe.v and statement.v belong there):
+$extra_audit"
 mapfile -t sources < <(find . -name '*.v' -not -path "./$AUDIT/*" | sort)
 [ "${#sources[@]}" -gt 0 ] || fail "sources" "no source found (run through dune build @proof/audit)"
 
@@ -74,7 +81,7 @@ mapfile -t sources < <(find . -name '*.v' -not -path "./$AUDIT/*" | sort)
 for vf in "${sources[@]}"; do
   [ -f "${vf%.v}.vo" ] || fail "gate 0" "${vf%.v}.vo missing"
   case "$vf" in
-    ./clight/*) ;;
+    ./clight/util.v|./clight/sha256.v|./clight/thash.v|./clight/wots.v) ;;
     *) grep -qxF "proof/${vf#./}" "$TRACKED" \
          || fail "gate 0" "${vf#./} is compiled into the theory but not tracked by git" ;;
   esac
@@ -96,10 +103,12 @@ while IFS= read -r object; do
 done < <(find . -name '*.vo' -not -path "./$AUDIT/*" | sort)
 
 # ---- gate 1: proof gaps ----------------------------------------------------
-GAP_RE='(^|[^A-Za-z_.])(Admitted|admit|give_up)\.'
-hits=$(grep -nE "$GAP_RE" "${sources[@]}")
-[ -n "$hits" ] && fail "gate 1" "proof gap:
+# Scan complete commands with comments and strings removed, so a space, a
+# comment or a line break before the dot cannot hide a gap.
+if ! hits=$(awk -v find_gaps=1 -f "$AUDIT/declarations.awk" "${sources[@]}"); then
+  fail "gate 1" "proof gap:
 $hits"
+fi
 
 # ---- gate 2: no declared assumptions --------------------------------------
 # Scan complete commands after removing nested comments and strings.
@@ -156,6 +165,11 @@ $extra"
 # only if the KERNEL accepts the LIVE theorem at the pasted type.  The grep
 # guards the pin itself, so statement.v cannot quietly stop pinning by
 # deleting its Check.
+# The pin file may only import and check: a local declaration there could
+# shadow a name from the live theory.
+if ! hits=$(awk -v forbid_local=1 -f "$AUDIT/declarations.awk" "$STATEMENT"); then
+  fail "gate 5" "$hits"
+fi
 if ! bash "$AUDIT/statement.sh" "$PINNED" "$STATEMENT" "$AUDIT/statement.out" "${COQFLAGS[@]}"; then
   fail "gate 5" "$STATEMENT does not compile -- the built theorem's statement has drifted from the reviewed copy"
 fi

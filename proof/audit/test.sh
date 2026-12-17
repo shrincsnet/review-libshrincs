@@ -61,6 +61,64 @@ EOF
 expect_rejected awk -f audit/declarations.awk "$temporary/hidden.v"
 grep -q 'assumption declared: Axiom hidden : True' "$temporary/rejected.out"
 
+# Assumption keywords followed by a parenthesis, and extra command prefixes.
+while IFS= read -r hidden; do
+  printf '%s\n' "$hidden" > "$temporary/hidden.v"
+  expect_rejected awk -f audit/declarations.awk "$temporary/hidden.v"
+  grep -q 'assumption declared:' "$temporary/rejected.out"
+done <<'EOF'
+Axiom(hidden : False).
+Parameter(hidden : nat).
+Conjecture(hidden : False).
+Hypothesis(hidden : False).
+Instructions Axiom hidden : True.
+Profile Axiom hidden : True.
+Profile "label" Axiom hidden : True.
+Program Axiom hidden : True.
+Local Program Instructions Parameter hidden : nat.
+EOF
+
+# Gate 1: proof gaps are found in whole commands.
+while IFS= read -r gap; do
+  printf '%s\n' "$gap" > "$temporary/gap.v"
+  expect_rejected awk -v find_gaps=1 -f audit/declarations.awk "$temporary/gap.v"
+  grep -q 'proof gap:' "$temporary/rejected.out"
+done <<'EOF'
+Proof. Admitted.
+Proof. Admitted .
+Proof. Admitted (* why *).
+Admit Obligations.
+Admit Obligations of foo.
+Proof. admit.
+Proof. give_up.
+Proof. idtac; admit .
+EOF
+printf 'Proof. Admitted\n.\n' > "$temporary/gap.v"
+expect_rejected awk -v find_gaps=1 -f audit/declarations.awk "$temporary/gap.v"
+grep -q 'proof gap:' "$temporary/rejected.out"
+cat > "$temporary/gap_ok.v" <<'EOF'
+(* Admitted. admit. give_up. *)
+Definition text := "Admitted.".
+Lemma admitted_names : True.
+Proof. exact I. Qed.
+Definition x := Some.admit.
+EOF
+awk -v find_gaps=1 -f audit/declarations.awk "$temporary/gap_ok.v"
+
+# Gate 5: the statement file may import and check, but not declare.
+awk -v forbid_local=1 -f audit/declarations.awk audit/statement.v
+while IFS= read -r declaration; do
+  printf '%s\n' "$declaration" > "$temporary/local.v"
+  expect_rejected awk -v forbid_local=1 -f audit/declarations.awk "$temporary/local.v"
+  grep -q 'local declaration in statement file:' "$temporary/rejected.out"
+done <<'EOF'
+Variable hidden : nat.
+Definition shrincs_correct_and_secure := True.
+Notation "x" := 1.
+Module Hash.
+Section Local.
+EOF
+
 mkdir -p "$temporary/internal/common"
 cat > "$temporary/internal/common/machine.v" <<'EOF'
 Module Type WORDSIZE.
@@ -203,6 +261,17 @@ rm "$temporary/gate0/orphan.vo"
 printf 'proof/absent.v\n' >> "$temporary/tracked.txt"
 expect_rejected bash "$temporary/gate0/audit/check.sh" "$temporary/tracked.txt"
 grep -q 'AUDIT FAIL (gate 0): proof/absent.v is tracked but absent from the theory' "$temporary/rejected.out"
+
+# Gate 0 also refuses extra sources under audit/ and untracked Clight files.
+touch "$temporary/gate0/audit/extra.v"
+expect_rejected bash "$temporary/gate0/audit/check.sh" "$temporary/tracked.txt"
+grep -q 'AUDIT FAIL (gate 0): unexpected .v/.vo under audit/' "$temporary/rejected.out"
+rm "$temporary/gate0/audit/extra.v"
+mkdir -p "$temporary/gate0/clight"
+touch "$temporary/gate0/clight/extra.v" "$temporary/gate0/clight/extra.vo"
+expect_rejected bash "$temporary/gate0/audit/check.sh" "$temporary/tracked.txt"
+grep -q 'AUDIT FAIL (gate 0): clight/extra.v is compiled into the theory but not tracked by git' "$temporary/rejected.out"
+rm -r "$temporary/gate0/clight"
 
 # Gate 3 takes the public claims from theorem.v: a tree without one is refused,
 # a claim in another form is refused, and every claim must be probed.

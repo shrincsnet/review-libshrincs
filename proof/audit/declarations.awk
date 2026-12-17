@@ -27,7 +27,12 @@ function declaration(    text, depth, attribute_index, character) {
   gsub(/[[:space:]]+/, " ", text)
   sub(/^ /, "", text)
   sub(/ $/, "", text)
-  while (text ~ /^(#\[|Local |Global |Polymorphic |Monomorphic |Time |Timeout [0-9]+ |Redirect STRING )/) {
+  if (find_gaps) {
+    if (text ~ /(^|[^A-Za-z0-9_'.])(Admitted|Admit Obligations|admit|give_up)([^A-Za-z0-9_']|$)/)
+      reject("proof gap: " text)
+    return
+  }
+  while (text ~ /^(#\[|Local |Global |Polymorphic |Monomorphic |Time |Timeout [0-9]+ |Redirect STRING |Instructions |Profile |Program )/) {
     if (text ~ /^#\[/) {
       depth = 1
       for (attribute_index = 3; attribute_index <= length(text) && depth; attribute_index++) {
@@ -40,12 +45,17 @@ function declaration(    text, depth, attribute_index, character) {
       sub(/^ */, "", text)
     } else if (text ~ /^Timeout /) sub(/^Timeout [0-9]+ +/, "", text)
     else if (text ~ /^Redirect /) sub(/^Redirect STRING +/, "", text)
+    else if (text ~ /^Profile /) sub(/^Profile( STRING)? +/, "", text)
     else sub(/^[A-Za-z]+ +/, "", text)
   }
 
+  if (forbid_local &&
+      (text ~ /^(Variables?|Context|Definition|Fixpoint|CoFixpoint|Inductive|CoInductive|Record|Structure|Class|Instance|Notation|Let|Example|Lemma|Theorem|Fact|Corollary|Proposition|Remark|Section|Ltac|Hint|Coercion|Canonical)( |\(|$)/ ||
+       (text ~ /^Module / && text !~ /:=/)))
+    reject("local declaration in statement file: " text)
   if (forbid_internal && imports_internal_module(text))
     reject("internal import in public definition: " text)
-  if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses) /) return
+  if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses)[ (]/) return
   reject("assumption declared: " text)
 }
 
