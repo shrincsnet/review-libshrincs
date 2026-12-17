@@ -23,11 +23,51 @@ function bytes(hex,    list, position) {
   if (hex !~ /^([0-9a-f][0-9a-f])+$/) fail("not a hex byte string: " hex)
   list = ""
   for (position = 1; position < length(hex); position += 2)
-    list = list (position > 1 ? "; " : "") strtonum("0x" substr(hex, position, 2))
+    list = list (position > 1 ? "; " : "") hexbyte(substr(hex, position, 2))
   return "[:: " list "]"
 }
 
-function fixed(name, size) { return "(fixed " size " " bytes(need(name)) ")" }
+# The byte length of a size as it is spelled in a fixed argument.
+# WOTS_C_CHAINS_SIZE is 32 chains of 16 bytes.
+function size_bytes(size) {
+  if (size ~ /^[0-9]+$/) return size + 0
+  if (size == "WOTS_C_CHAINS_SIZE") return 512
+  if (size == "(2 + WOTS_C_CHAINS_SIZE)") return 514
+  fail("unknown size " size)
+}
+
+# The value of a hex byte pair, without relying on a GNU-only function.
+function hexbyte(pair,    high, low) {
+  high = index("0123456789abcdef", substr(pair, 1, 1)) - 1
+  low = index("0123456789abcdef", substr(pair, 2, 1)) - 1
+  return high * 16 + low
+}
+
+# The largest value of a word type, as decimal text.
+function ceiling(size) {
+  if (size == "U8") return "255"
+  if (size == "U16") return "65535"
+  if (size == "U32") return "4294967295"
+  if (size == "U64") return "18446744073709551615"
+  fail("unknown word size " size)
+}
+
+# Whether the decimal text value (no leading zeros) is above the decimal text limit.
+# Compared as text, because a U64 does not fit in an awk number.
+function too_big(value, limit) {
+  value = value ""
+  limit = limit ""
+  if (length(value) != length(limit)) return length(value) > length(limit)
+  return value > limit
+}
+
+function fixed(name, size,    value, count) {
+  value = need(name)
+  count = size_bytes(size)
+  if (length(value) != 2 * count)
+    fail(name " has " length(value) " characters, expected " (2 * count) " (" count " bytes)")
+  return "(fixed " size " " bytes(value) ")"
+}
 
 # "1 2 3" becomes "[:: 1; 2; 3]".
 function numbers(text,    list) {
@@ -41,6 +81,9 @@ function numbers(text,    list) {
 function word(size, name,    value) {
   value = need(name)
   if (value !~ /^[0-9]+$/) fail("not an integer: " value)
+  sub(/^0+/, "", value)
+  if (value == "") value = "0"
+  if (too_big(value, ceiling(size))) fail(value " does not fit in " size)
   return "(wrepr " size " " (value == "0" ? "Z0" : "(Zpos " value "%positive)") ")"
 }
 
@@ -67,7 +110,7 @@ function optional_bytes(call,    output) {
   return "optional_bytes_of (" call ") == Some " bytes(output)
 }
 
-function statement(    f, output, parts) {
+function statement(    f, output, parts, call, counter) {
   f = need("function")
   output = need("output")
   if (f == "base_2b")
@@ -83,8 +126,15 @@ function statement(    f, output, parts) {
   if (f == "wots_c_chain_iter")
     return "bytes_of (wots_c_chain_iter " fixed("node", 16) " " natural("start") " " natural("stop") " " fixed("pk_seed", 16) " " anchor() " " word("U32", "chain_index") ") == " bytes(output)
   if (f == "wots_c_grind_to_constant_sum") {
+    call = "omap grinded_of (wots_c_grind_to_constant_sum " fixed("pk_seed", 16) " " fixed("message_digest", 32) " " anchor() ") == "
+    if (output == "none") return call "None"
     if (split(output, parts, " : ") != 2) fail("not a grinding result: " output)
-    return "omap grinded_of (wots_c_grind_to_constant_sum " fixed("pk_seed", 16) " " fixed("message_digest", 32) " " anchor() ") == Some (" parts[1] ", " numbers(parts[2]) ")"
+    counter = parts[1]
+    if (counter !~ /^[0-9]+$/) fail("not a counter: " counter)
+    sub(/^0+/, "", counter)
+    if (counter == "") counter = "0"
+    if (too_big(counter, ceiling("U16"))) fail("counter " counter " does not fit in U16")
+    return call "Some (" counter ", " numbers(parts[2]) ")"
   }
   if (f == "wots_c_map_digest")
     return "wots_c_map_digest " fixed("pk_seed", 16) " " fixed("message_digest", 32) " " anchor() " " word("U16", "counter") " == " (output == "none" ? "None" : "Some " numbers(output))
@@ -118,6 +168,7 @@ function emit(    file, name) {
 
 BEGIN { if (out == "") { print "kat_to_v.awk: pass -v out=DIRECTORY" > "/dev/stderr"; failed = 1; exit 1 } }
 
+{ sub(/\r$/, "") }
 /^#/ { next }
 /^[[:space:]]*$/ { emit(); next }
 {

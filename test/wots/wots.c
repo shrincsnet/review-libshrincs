@@ -200,8 +200,11 @@ static enum kat_result kat_base_2b(const struct kat_case *c)
     if (!x_text || kat_uint(c, "b", UINT8_MAX, &b) || kat_uint(c, "outlen", UINT8_MAX, &outlen)) {
         return KAT_MISMATCH;
     }
-    if (b != WOTS_C_CHAIN_BITS || outlen != WOTS_C_CHAIN_COUNT || strlen(x_text) != 2 * (size_t)N) {
+    if (b != WOTS_C_CHAIN_BITS || outlen != WOTS_C_CHAIN_COUNT) {
         return KAT_ABSENT;
+    }
+    if (strlen(x_text) != 2 * (size_t)N) {
+        return KAT_MISMATCH;
     }
     uint8_t x[N];
     uint8_t expected[WOTS_C_CHAIN_COUNT];
@@ -710,6 +713,21 @@ static enum test_status test_wots_wrong_height(void)
     return tampered(TAMPER_NODE_HEIGHT);
 }
 
+/* A base_2b case at the C instance whose x has the wrong length must be a mismatch, not
+   something skipped as absent. */
+static enum test_status test_wots_kat_short_base_2b(void)
+{
+    struct kat_case c = {0};
+    enum test_status status = T_ERROR;
+    int rc = kat_add(&c, "function = base_2b") || kat_add(&c, "x = 00") || kat_add(&c, "b = 4") ||
+             kat_add(&c, "outlen = 32") || kat_add(&c, "output = 0");
+    if (rc == 0) {
+        status = kat_base_2b(&c) == KAT_MISMATCH ? T_OK : T_FAIL;
+    }
+    kat_clear(&c);
+    return status;
+}
+
 int run_wots_tests(void)
 {
     int failures = 0;
@@ -737,5 +755,6 @@ int run_wots_tests(void)
     RUN(test_wots_tamper_pk_seed);
     RUN(test_wots_wrong_index);
     RUN(test_wots_wrong_height);
+    RUN(test_wots_kat_short_base_2b);
     return failures;
 }
