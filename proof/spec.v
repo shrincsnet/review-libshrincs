@@ -10,7 +10,7 @@
 
     How the Python is rendered:
 
-    - [UInt8] to [UInt64] are the machine words [u8] to [u64], [Bytes n] is [n.-tuple u8], and a Python [bytes] of no fixed length is [seq u8]. [Optional] is [option].
+    - [UInt8] to [UInt64] are the machine words [u8] to [u64], [Bytes n] is [n.-tuple u8], and a Python [bytes] of no fixed length is [seq u8]. [Optional] is [option], and a [Result] that is [Err] is [None].
     - A [UIntN] that is only stored or serialised is a word. Loop counters, chain positions and base-2^b digits, which the Python counts with, are [nat]. [uint] converts one where it enters an address or a byte string.
     - [for i in range(n): out[i] = e] is [[tuple of [seq e | i <- iota 0 n]]], a loop that updates one variable is a [foldl], and the grinding loop that returns on its first hit is [for_first].
     - [x[a : a + n]] is [slice x a n].

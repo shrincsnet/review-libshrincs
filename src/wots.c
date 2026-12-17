@@ -167,7 +167,7 @@ static int shrincs_wots_c_map_digest(uint8_t indexes[WOTS_C_CHAIN_COUNT],
 /* wots_c_grind_to_constant_sum: grinds for the smallest counter below 2**16
    whose indexes sum to WOTS_C_CONSTANT_SUM. Returns that counter and leaves
    its indexes written, or returns -1 on exhaustion (negligible probability),
-   where the reference returns None. */
+   where the reference returns an Err result (None in older references). */
 static int shrincs_wots_c_grind_to_constant_sum(uint8_t indexes[WOTS_C_CHAIN_COUNT],
                                                 const uint8_t pk_seed[N],
                                                 const uint8_t message_digest[SHRINCS_WOTS_MSG_BYTES],
