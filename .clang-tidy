@@ -20,4 +20,6 @@ Checks: >
   -readability-function-cognitive-complexity,
   -readability-non-const-parameter,
 WarningsAsErrors: '*'
-HeaderFilterRegex: '^(include|src|test|ocaml)/'
+# Match project headers by relative name (src/util.h) and by the absolute name Clang builds
+# for headers found beside the including source file (/abs/path/src/util.h).
+HeaderFilterRegex: '(^|/)(include|src|test|ocaml)/'
