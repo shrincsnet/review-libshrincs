@@ -221,4 +221,55 @@ printf 'Print Assumptions other.\n' > "$temporary/gate3/audit/probe.v"
 expect_rejected bash "$temporary/gate3/audit/check.sh" "$temporary/tracked3.txt"
 grep -q 'AUDIT FAIL (gate 3): audit/probe.v does not probe claim' "$temporary/rejected.out"
 
+# End-to-end: run the full checker on small fake trees. A clean tree passes
+# every gate; each failing tree then breaks exactly one of gates 2, 5 and 6, so
+# turning any of those refusals into a no-op makes this test fail.
+make_tree() {
+  local tree=$1
+  mkdir -p "$tree/audit"
+  cp audit/check.sh audit/declarations.awk audit/statement.sh "$tree/audit/"
+  printf 'Theorem claim : True.\nProof. exact I. Qed.\n' > "$tree/theorem.v"
+  printf 'Theorem claim : True.\nProof. exact I. Qed.\nPrint Assumptions claim.\n' \
+    > "$tree/audit/probe.v"
+  : > "$tree/audit/allowed.txt"
+  printf 'Theorem claim : True.\nProof. exact I. Qed.\nCheck (claim : True).\n' \
+    > "$tree/audit/statement.v"
+  printf 'Definition spec_value := 0.\n' > "$tree/spec.v"
+  touch "$tree/theorem.vo" "$tree/spec.vo"
+  printf 'proof/theorem.v\nproof/spec.v\n' > "$tree/tracked.txt"
+}
+
+make_tree "$temporary/e2e_clean"
+bash "$temporary/e2e_clean/audit/check.sh" "$temporary/e2e_clean/tracked.txt" \
+  > "$temporary/e2e_clean.out" 2>&1
+grep -q 'gates 0-6 green' "$temporary/e2e_clean.out"
+
+# Gate 2: a declared assumption.
+make_tree "$temporary/e2e_gate2"
+printf 'Axiom hidden : True.\n' >> "$temporary/e2e_gate2/spec.v"
+expect_rejected bash "$temporary/e2e_gate2/audit/check.sh" "$temporary/e2e_gate2/tracked.txt"
+grep -q 'AUDIT FAIL (gate 2)' "$temporary/rejected.out"
+grep -q 'assumption declared: Axiom hidden : True' "$temporary/rejected.out"
+
+# Gate 5: the pinned statement no longer matches the theorem.
+make_tree "$temporary/e2e_gate5"
+printf 'Theorem claim : True.\nProof. exact I. Qed.\nCheck (claim : False).\n' \
+  > "$temporary/e2e_gate5/audit/statement.v"
+expect_rejected bash "$temporary/e2e_gate5/audit/check.sh" "$temporary/e2e_gate5/tracked.txt"
+grep -q 'AUDIT FAIL (gate 5)' "$temporary/rejected.out"
+
+# Gate 5: the pin for a headline theorem has been removed.
+make_tree "$temporary/e2e_gate5_missing"
+printf 'Theorem claim : True.\nProof. exact I. Qed.\n' \
+  > "$temporary/e2e_gate5_missing/audit/statement.v"
+expect_rejected bash "$temporary/e2e_gate5_missing/audit/check.sh" "$temporary/e2e_gate5_missing/tracked.txt"
+grep -q 'AUDIT FAIL (gate 5)' "$temporary/rejected.out"
+
+# Gate 6: a public definition imports an internal module.
+make_tree "$temporary/e2e_gate6"
+printf 'Require Import Shrincs.internal.hidden.\n' > "$temporary/e2e_gate6/spec.v"
+expect_rejected bash "$temporary/e2e_gate6/audit/check.sh" "$temporary/e2e_gate6/tracked.txt"
+grep -q 'AUDIT FAIL (gate 6)' "$temporary/rejected.out"
+grep -q 'internal import in public definition' "$temporary/rejected.out"
+
 printf 'Audit regression tests passed.\n'
