@@ -100,11 +100,60 @@ def render_output(value):
 
 
 # The two leaf positions every signer-side function is run at. Together they
-# take each address field to both ends of its range and both tree shapes.
+# take node height, node index, tree shape and tree depth to both ends of
+# their ranges. The chain index and the hash index are taken to their ends by
+# the loops in generate(): 0..31 for chains and 0..14 for steps in a chain.
 LEAVES = [
     ("low", 0, 0, False, 0),
     ("high", 255, 2**64 - 1, True, 255),
 ]
+
+CHAIN_INDEXES = (0, 31)
+HASH_INDEXES = (0, 14)
+
+
+def flip(data, bit):
+    out = bytearray(data)
+    out[bit // 8] ^= 1 << (bit % 8)
+    return bytes(out)
+
+
+def find_digest(s, label, pk_seed, height, index, counter):
+    """A digest whose hash at this counter has the constant digit sum."""
+    for n in range(100_000):
+        digest = stretch(f"{label}{n}", 32)
+        if s.wots_c_map_digest(pk_seed, digest, height, index, counter) is not None:
+            return digest
+    sys.exit(f"no digest found for counter {counter}")
+
+
+def wrong_input_cases(w, s, signature, digest, pk_seed, height, index):
+    """pubkey_from_sig must return none when the verifier is given a wrong input.
+
+    For each input, take the first single-bit change that makes the digit sum
+    differ from the constant, so the result is none and not another public key."""
+    right = {"message_digest": digest, "pk_seed": pk_seed,
+             "node_height": height, "node_index": index}
+    wrong = {
+        "message_digest": [flip(digest, b) for b in range(256)],
+        "pk_seed": [flip(pk_seed, b) for b in range(128)],
+        "node_index": [index ^ (1 << b) for b in range(64)],
+        "node_height": [height ^ (1 << b) for b in range(8)],
+    }
+    for name, values in wrong.items():
+        for value in values:
+            args = dict(right)
+            args[name] = value
+            if s.wots_c_pubkey_from_sig(signature, args["message_digest"], args["pk_seed"],
+                                        args["node_height"], args["node_index"]) is None:
+                w.case("wots_c_pubkey_from_sig",
+                       [("signature", signature), ("message_digest", args["message_digest"]),
+                        ("pk_seed", args["pk_seed"]), ("node_height", args["node_height"]),
+                        ("node_index", args["node_index"])],
+                       None)
+                break
+        else:
+            sys.exit(f"no wrong {name} makes pubkey_from_sig return none")
 
 
 def generate(s):
@@ -122,14 +171,20 @@ def generate(s):
         anchor = [("node_height", height), ("node_index", index)]
         shape = [("tree_balanced", balanced), ("tree_depth", depth)]
 
-        w.case("F",
-               [("pk_seed", pk_seed), ("height", height), ("index", index),
-                ("chain_index", 31), ("hash_index", 14), ("M_1", node)],
-               s.F(pk_seed, s.WotsCHash(height, index, 31, 14), node))
-        w.case("PRF",
-               [("pk_seed", pk_seed), ("sk_seed", sk_seed), ("height", height), ("index", index),
-                ("tree_balanced", balanced), ("tree_depth", depth), ("chain_index", 17)],
-               s.PRF(pk_seed, sk_seed, s.WotsCPrf(height, index, balanced, depth, 17)))
+        for chain_index in CHAIN_INDEXES:
+            for hash_index in HASH_INDEXES:
+                w.case("F",
+                       [("pk_seed", pk_seed), ("height", height), ("index", index),
+                        ("chain_index", chain_index), ("hash_index", hash_index),
+                        ("M_1", node)],
+                       s.F(pk_seed, s.WotsCHash(height, index, chain_index, hash_index), node))
+        for chain_index in (0, 17, 31):
+            w.case("PRF",
+                   [("pk_seed", pk_seed), ("sk_seed", sk_seed), ("height", height),
+                    ("index", index), ("tree_balanced", balanced), ("tree_depth", depth),
+                    ("chain_index", chain_index)],
+                   s.PRF(pk_seed, sk_seed,
+                         s.WotsCPrf(height, index, balanced, depth, chain_index)))
         tips = stretch("tips" + label, s.WOTS_C_CHAINS_SIZE)
         w.case("T_sf",
                [("pk_seed", pk_seed), ("height", height), ("index", index), ("M_l", tips)],
@@ -140,11 +195,12 @@ def generate(s):
                     ("digest", digest), ("counter", counter)],
                    s.H_grind(pk_seed, s.WotsCGrind(height, index), digest, counter))
 
-        for start, stop in [(0, 15), (3, 9), (5, 5)]:
-            w.case("wots_c_chain_iter",
-                   [("node", node), ("start", start), ("stop", stop), ("pk_seed", pk_seed)]
-                   + anchor + [("chain_index", 9)],
-                   s.wots_c_chain_iter(node, start, stop, pk_seed, height, index, 9))
+        for chain_index in (0, 9, 31):
+            for start, stop in [(0, 15), (3, 9), (5, 5)]:
+                w.case("wots_c_chain_iter",
+                       [("node", node), ("start", start), ("stop", stop), ("pk_seed", pk_seed)]
+                       + anchor + [("chain_index", chain_index)],
+                       s.wots_c_chain_iter(node, start, stop, pk_seed, height, index, chain_index))
 
         grinded = s.wots_c_grind_to_constant_sum(pk_seed, digest, height, index)
         assert grinded is not None
@@ -178,6 +234,46 @@ def generate(s):
         w.case("wots_c_pubkey_from_sig",
                [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
                None)
+
+        wrong_input_cases(w, s, signature, digest, pk_seed, height, index)
+
+        # A grind vector whose first winning counter is 0. A first winner at
+        # 65535 would need 65535 misses in a row, which no search can find, so
+        # that counter is covered on the verifier side only (below).
+        zero_digest = find_digest(s, "zero" + label, pk_seed, height, index, 0)
+        zero_grind = s.wots_c_grind_to_constant_sum(pk_seed, zero_digest, height, index)
+        assert zero_grind is not None and zero_grind[0] == 0
+        w.case("wots_c_grind_to_constant_sum",
+               [("pk_seed", pk_seed), ("message_digest", zero_digest)] + anchor, zero_grind)
+
+        # A digest that is accepted at counter 65535, mapped directly and as the
+        # counter of a signature.
+        top_digest = find_digest(s, "top" + label, pk_seed, height, index, 65535)
+        w.case("wots_c_map_digest",
+               [("pk_seed", pk_seed), ("message_digest", top_digest)] + anchor
+               + [("counter", 65535)],
+               s.wots_c_map_digest(pk_seed, top_digest, height, index, 65535))
+        top_signature = b"\xff\xff" + stretch("top_sig" + label, s.WOTS_C_CHAINS_SIZE)
+        top_recovered = s.wots_c_pubkey_from_sig(top_signature, top_digest, pk_seed, height, index)
+        assert top_recovered is not None
+        w.case("wots_c_pubkey_from_sig",
+               [("signature", top_signature), ("message_digest", top_digest),
+                ("pk_seed", pk_seed)] + anchor,
+               top_recovered)
+
+    # PRF: both seeds and the chain index stay fixed, and each of the four
+    # address fields is changed on its own against a base case.
+    pk_seed = stretch("pk_seed_prf", 16)
+    sk_seed = stretch("sk_seed_prf", 16)
+    base = {"height": 2, "index": 5, "balanced": False, "depth": 3}
+    for change in [{}, {"height": 3}, {"index": 6}, {"balanced": True}, {"depth": 4}]:
+        f = {**base, **change}
+        w.case("PRF",
+               [("pk_seed", pk_seed), ("sk_seed", sk_seed), ("height", f["height"]),
+                ("index", f["index"]), ("tree_balanced", f["balanced"]),
+                ("tree_depth", f["depth"]), ("chain_index", 17)],
+               s.PRF(pk_seed, sk_seed,
+                     s.WotsCPrf(f["height"], f["index"], f["balanced"], f["depth"], 17)))
 
     return w
 
