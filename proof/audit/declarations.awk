@@ -43,6 +43,8 @@ function declaration(    text, depth, attribute_index, character) {
     else sub(/^[A-Za-z]+ +/, "", text)
   }
 
+  if (list_commands) { print text; return }
+
   if (forbid_internal && imports_internal_module(text))
     reject("internal import in public definition: " text)
   if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses) /) return
