@@ -3,6 +3,7 @@
 ; opens its vector files by paths that start with test/.
 ;
 ;   dune test                       the default build (gcc)
+;   dune build @test/check-clang    the clang -O2 archive
 ;   dune build @test/check-asan     AddressSanitizer and UBSan
 ;   dune build @test/check-msan     MemorySanitizer
 ;   dune build @test/check-ccomp    CompCert
@@ -45,6 +46,32 @@
   (chdir
    %{workspace_root}
    (run test/main))))
+
+; ----- clang -----------------------------------------------------------------
+
+(rule
+ (target main-clang)
+ (deps
+  (:sources common.c sha256/sha256.c wots/wots.c runner.c)
+  (:library ../lib/clang/libshrincs.a)
+  ../src/wots.c
+  common.h
+  (glob_files ../include/*.h)
+  (glob_files ../src/*.h))
+ (action
+  (run clang -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -I../src -I../include -I.
+    -D_DEFAULT_SOURCE=1 -o %{target} %{sources} %{library})))
+
+(rule
+ (alias check-clang)
+ (deps
+  main-clang
+  (glob_files sha256/vectors/*)
+  spec/vectors/wots_c.kat)
+ (action
+  (chdir
+   %{workspace_root}
+   (run test/main-clang))))
 
 ; ----- AddressSanitizer and UndefinedBehaviorSanitizer -----------------------
 

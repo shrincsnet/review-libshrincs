@@ -17,7 +17,28 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The vectors need helpers that src/wots.c keeps static, so this file still includes that
+   source for them. Its three public entry points are renamed while it is included, so the
+   test binary does not define them itself: the linker has to take shrincs_wots_c_pubkey_gen,
+   shrincs_wots_c_sign and shrincs_wots_c_pubkey_from_sig from libshrincs.a, and the tests
+   below run the archive's code. CompCert has no __typeof__, so it keeps the included copy. */
+#ifndef __COMPCERT__
+#define WOTS_LINK_LIBRARY 1
+#define shrincs_wots_c_pubkey_gen wots_copy_pubkey_gen
+#define shrincs_wots_c_sign wots_copy_sign
+#define shrincs_wots_c_pubkey_from_sig wots_copy_pubkey_from_sig
+#endif
+
 #include "../../src/wots.c" /* NOLINT(bugprone-suspicious-include) */
+
+#ifdef WOTS_LINK_LIBRARY
+#undef shrincs_wots_c_pubkey_gen
+#undef shrincs_wots_c_sign
+#undef shrincs_wots_c_pubkey_from_sig
+extern __typeof__(wots_copy_pubkey_gen) shrincs_wots_c_pubkey_gen;
+extern __typeof__(wots_copy_sign) shrincs_wots_c_sign;
+extern __typeof__(wots_copy_pubkey_from_sig) shrincs_wots_c_pubkey_from_sig;
+#endif
 
 /* ---------- Reference vectors ----------
 
