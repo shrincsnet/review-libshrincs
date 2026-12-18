@@ -187,6 +187,7 @@
   (alias test/runtest)
   (alias test/check-fanalyzer)
   (alias test/check-asan)
+  (alias test/check-clang)
   (alias test/check-msan)
   (alias test/check-ccomp)
   (alias test/check-ct)
