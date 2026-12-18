@@ -55,13 +55,34 @@ static int hex_decode(const char *src, uint8_t *dst, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
         int hi = hex_nibble((unsigned char)src[2 * i]);
+        if (hi < 0) {
+            /* Stop before touching src[2 * i + 1]: it may lie past the NUL. */
+            return -1;
+        }
         int lo = hex_nibble((unsigned char)src[(2 * i) + 1]);
-        if (hi < 0 || lo < 0) {
+        if (lo < 0) {
             return -1;
         }
         dst[i] = (uint8_t)((hi << 4) | lo);
     }
     return 0;
+}
+
+/* A truncated, even-length hex string must be rejected without reading past
+   its terminating NUL. The exact-sized heap copy lets AddressSanitizer catch
+   any over-read. */
+static enum test_status test_hex_decode_truncated(void)
+{
+    static const char text[] = "abcd";
+    char *s = malloc(sizeof text);
+    if (!s) {
+        return T_FAIL;
+    }
+    memcpy(s, text, sizeof text);
+    uint8_t dst[3];
+    int rc = hex_decode(s, dst, sizeof dst);
+    free(s);
+    return rc == -1 ? T_OK : T_FAIL;
 }
 
 /* Parse a NIST CAVS .rsp file and run every Len/Msg/MD triple through shrincs_sha256.
@@ -143,6 +164,7 @@ int run_sha256_tests(void)
     (void)printf("sha256\n");
     RUN(test_sha256_empty);
     RUN(test_sha256_abc);
+    RUN(test_hex_decode_truncated);
 
     static const struct {
         const char *name;
