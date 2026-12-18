@@ -110,18 +110,35 @@ if ! hits=$(awk -f "$AUDIT/declarations.awk" "${sources[@]}"); then
 fi
 # ---- gate 3: headline pin --------------------------------------------------
 # The public claims are the Theorem commands of theorem.v, each written
-# `Theorem name :` on one line. A claim in any other form would escape the
-# probe and the statement pin, so it is refused here.
+# `Theorem name :`. Commands are read with comments and attributes stripped.
+# Any other claim keyword (Example, Property, Goal, Definition, ...) would
+# escape the probe and the statement pin, so it is refused here. probe.v may
+# only hold the import, printing settings and fully qualified queries.
 # Cheap, and it runs before the two slow compiles: a probe that no longer
 # names the theorems proves nothing about them.
-sed -n 's/^Theorem \([A-Za-z_][A-Za-z0-9_]*\) :.*/\1/p' theorem.v > "$PINNED"
+theorem_commands=$AUDIT/theorem.commands
+probe_commands=$AUDIT/probe.commands
+awk -v list_commands=1 -f "$AUDIT/declarations.awk" theorem.v > "$theorem_commands" \
+  || fail "gate 3" "theorem.v could not be scanned: $(cat "$theorem_commands")"
+awk -v list_commands=1 -f "$AUDIT/declarations.awk" "$PROBE" > "$probe_commands" \
+  || fail "gate 3" "$PROBE could not be scanned: $(cat "$probe_commands")"
+sed -n 's/^Theorem \([A-Za-z_][A-Za-z0-9_]*\) :.*/\1/p' "$theorem_commands" > "$PINNED"
 [ -s "$PINNED" ] || fail "gate 3" "theorem.v states no Theorem, so there is nothing to pin"
-claims=$(grep -cE '^(Theorem|Lemma|Corollary|Fact|Proposition|Remark) ' theorem.v)
+claims=$(grep -cE '^(Theorem|Lemma|Corollary|Fact|Proposition|Remark|Example|Property|Goal|Definition)( |$)' "$theorem_commands")
 [ "$claims" -eq "$(wc -l < "$PINNED")" ] \
-  || fail "gate 3" "theorem.v states a claim that is not a one-line Theorem command"
+  || fail "gate 3" "theorem.v states a claim that is not a plain Theorem command"
+while IFS= read -r command; do
+  case "$command" in
+    "From Shrincs Require Import theorem"|"Set Printing Width 4000"|"Set Printing Fully Qualified") ;;
+    "Print Assumptions Shrincs.theorem."*) ;;
+    *) fail "gate 3" "$PROBE contains something other than a query: $command" ;;
+  esac
+done < "$probe_commands"
+grep -qxF "Set Printing Fully Qualified" "$probe_commands" \
+  || fail "gate 3" "$PROBE does not set Printing Fully Qualified"
 while IFS= read -r theorem; do
-  grep -q "^Print Assumptions $theorem\." "$PROBE" \
-    || fail "gate 3" "$PROBE does not probe $theorem"
+  grep -qxF "Print Assumptions Shrincs.theorem.$theorem" "$probe_commands" \
+    || fail "gate 3" "$PROBE does not probe Shrincs.theorem.$theorem"
 done < "$PINNED"
 
 # ---- gate 4: cone diff -----------------------------------------------------
@@ -130,8 +147,24 @@ if ! coqc "${COQFLAGS[@]}" "$PROBE" > "$AUDIT/probe.out" 2>&1; then
   grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" >&2
   fail "gate 4" "$PROBE does not compile"
 fi
+# Every line must be a known header, a `name :` entry (the type may wrap onto
+# indented lines), or such a continuation. Anything else -- guard, positivity,
+# universe or UIP bypass notices, an inconsistent theory, a stray warning --
+# fails the gate instead of being dropped.
 grep -v '^Fetching opaque proofs from disk' "$AUDIT/probe.out" \
-  | awk '/^[A-Za-z_][^[:space:]]* : / { print $1 }' | sort -u > "$found"
+  | LC_ALL=C awk '
+      /^[[:space:]]*$/ { next }
+      /^(Closed under the global context|Axioms:)$/ { next }
+      /^[[:space:]]/ {
+        if (!entry) { print "unexpected indented line: " $0 > "/dev/stderr"; bad = 1 }
+        next
+      }
+      /^[^[:space:]]+ :([[:space:]]|$)/ { entry = 1; print $1; next }
+      { print "unrecognized Print Assumptions line: " $0 > "/dev/stderr"; bad = 1 }
+      END { exit bad ? 1 : 0 }
+    ' > "$found.raw" \
+  || fail "gate 4" "unrecognized line in $AUDIT/probe.out"
+sort -u "$found.raw" > "$found"
 
 # allowed.txt -> bare names: drop `#` comments (whole-line and trailing) and
 # the [section] headers, which are human navigation only.  Unlike the old

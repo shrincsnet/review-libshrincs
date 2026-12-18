@@ -11,21 +11,20 @@
 #
 # Blank lines, comments and section headers are ignored when extracting names.
 #
-# A name is spelled here exactly as `Print Assumptions` prints it in
-# probe.v's import context (shortest unambiguous qualid). That spelling
-# is import-context dependent -- `Axioms.R` prints bare as `R` under
-# different imports -- so each entry says what it IS, not just what it
-# is called.
+# A name is spelled here as its full constant path, exactly as
+# `Print Assumptions` prints it with `Set Printing Fully Qualified` in
+# probe.v. Full paths keep a project constant from passing as an
+# allowlisted short name (two different `Axioms` modules exist below).
 
 [classical baselines]
 # These principles are inherited from the proof libraries.
-Axioms.R                                   # SSProve's abstract real carrier (`Parameter R : realType`, SSProve.Crypt.Axioms) -- the type its probability semantics is valued in
-boolp.constructive_indefinite_description  # classical choice, via mathcomp-analysis's boolp
-boolp.functional_extensionality_dep        # dependent functional extensionality (mathcomp-analysis boolp)
-boolp.propositional_extensionality         # propositional extensionality (mathcomp-analysis boolp)
-Axioms.prop_ext                                         # propositional extensionality (CompCert's compcert.lib.Axioms -- a DIFFERENT Axioms module from Axioms.R's, same short name)
-ClassicalDedekindReals.sig_forall_dec                   # classical decidability of a forall over nat (Coq stdlib Reals)
-ClassicalDedekindReals.sig_not_dec                      # classical decidability of double negation (Coq stdlib Reals)
-Classical_Prop.classic                                  # excluded middle (Coq stdlib Classical)
-Ensembles.Extensionality_Ensembles                      # set extensionality (Coq stdlib Ensembles)
-FunctionalExtensionality.functional_extensionality_dep  # dependent functional extensionality (Coq stdlib, via CompCert/VST)
+SSProve.Crypt.Axioms.R                                   # SSProve's abstract real carrier (`Parameter R : realType`, SSProve.Crypt.Axioms) -- the type its probability semantics is valued in
+mathcomp.classical.boolp.constructive_indefinite_description  # classical choice, via mathcomp-analysis's boolp
+mathcomp.classical.boolp.functional_extensionality_dep        # dependent functional extensionality (mathcomp-analysis boolp)
+mathcomp.classical.boolp.propositional_extensionality         # propositional extensionality (mathcomp-analysis boolp)
+compcert.lib.Axioms.prop_ext                                         # propositional extensionality (CompCert's compcert.lib.Axioms -- a DIFFERENT Axioms module from Axioms.R's, same short name)
+Stdlib.Reals.ClassicalDedekindReals.sig_forall_dec                   # classical decidability of a forall over nat (Coq stdlib Reals)
+Stdlib.Reals.ClassicalDedekindReals.sig_not_dec                      # classical decidability of double negation (Coq stdlib Reals)
+Stdlib.Logic.Classical_Prop.classic                                  # excluded middle (Coq stdlib Classical)
+Stdlib.Sets.Ensembles.Extensionality_Ensembles                      # set extensionality (Coq stdlib Ensembles)
+Stdlib.Logic.FunctionalExtensionality.functional_extensionality_dep  # dependent functional extensionality (Coq stdlib, via CompCert/VST)
