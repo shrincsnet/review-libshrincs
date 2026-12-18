@@ -13,6 +13,7 @@
 
 #include "common.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@ struct kat_case {
     int count;
     char *name[KAT_MAX_FIELDS];
     char *value[KAT_MAX_FIELDS];
+    unsigned char used[KAT_MAX_FIELDS]; /* set when a check has read the field */
 };
 
 /* What a case came to. A case the C has no code for is KAT_ABSENT, never an error: the file
@@ -44,6 +46,7 @@ static void kat_clear(struct kat_case *c)
         free(c->name[i]);
         free(c->value[i]);
     }
+    memset(c->used, 0, sizeof c->used);
     c->count = 0;
 }
 
@@ -73,8 +76,17 @@ static int kat_add(struct kat_case *c, const char *line)
         free(value_copy);
         return -1;
     }
+    for (int i = 0; i < c->count; i++) {
+        if (strcmp(c->name[i], name_copy) == 0) {
+            (void)fprintf(stderr, "  kat: field %s is given twice\n", name_copy);
+            free(name_copy);
+            free(value_copy);
+            return -1;
+        }
+    }
     c->name[c->count] = name_copy;
     c->value[c->count] = value_copy;
+    c->used[c->count] = 0;
     c->count++;
     return 0;
 }
@@ -83,6 +95,7 @@ static const char *kat_field(const struct kat_case *c, const char *name)
 {
     for (int i = 0; i < c->count; i++) {
         if (strcmp(c->name[i], name) == 0) {
+            ((struct kat_case *)c)->used[i] = 1; /* record that the field was read */
             return c->value[i];
         }
     }
@@ -131,8 +144,9 @@ static const char *kat_number(const char *text, unsigned long long max, unsigned
         return NULL;
     }
     char *end = NULL;
+    errno = 0;
     unsigned long long value = strtoull(text, &end, 10);
-    if ((*end != '\0' && *end != ' ') || value > max) {
+    if (errno == ERANGE || (*end != '\0' && *end != ' ') || value > max) {
         return NULL;
     }
     *out = value;
@@ -465,6 +479,12 @@ static enum kat_result kat_check(const struct kat_case *c)
     for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
         if (strcmp(function, table[i].function) == 0) {
             enum kat_result result = table[i].check(c);
+            for (int j = 0; result == KAT_AGREES && j < c->count; j++) {
+                if (!c->used[j]) {
+                    (void)fprintf(stderr, "  kat: %s has an unused field %s\n", function, c->name[j]);
+                    result = KAT_MISMATCH;
+                }
+            }
             if (result == KAT_MISMATCH) {
                 (void)fprintf(stderr, "  kat: %s disagrees with the reference or its case is malformed\n", function);
             }
@@ -493,6 +513,11 @@ static int run_wots_kat(const char *path, int *agree, int *absent)
     int at_end = 0;
     while (rc == 0 && !at_end) {
         at_end = getline(&line, &capacity, f) <= 0;
+        if (at_end && ferror(f)) {
+            (void)fprintf(stderr, "  kat: read error on %s\n", path);
+            rc = -1;
+            break;
+        }
         int blank = at_end || line[0] == '\n' || line[0] == '\r';
         if (!blank && line[0] != '#') {
             rc = kat_add(&c, line);
@@ -511,6 +536,10 @@ static int run_wots_kat(const char *path, int *agree, int *absent)
     kat_clear(&c);
     free(line);
     (void)fclose(f);
+    if (rc == 0 && *agree + *absent == 0) {
+        (void)fprintf(stderr, "  kat: %s holds no case\n", path);
+        rc = -1;
+    }
     return rc;
 }
 
@@ -710,6 +739,86 @@ static enum test_status test_wots_wrong_height(void)
     return tampered(TAMPER_NODE_HEIGHT);
 }
 
+/* ---------- Strictness of the vector reader ---------- */
+
+static enum test_status test_wots_kat_number_overflow(void)
+{
+    unsigned long long value = 0;
+    if (kat_number("18446744073709551616", UINT64_MAX, &value) != NULL) {
+        return T_FAIL;
+    }
+    if (kat_number("99999999999999999999999", UINT64_MAX, &value) != NULL) {
+        return T_FAIL;
+    }
+    if (kat_number("18446744073709551615", UINT64_MAX, &value) == NULL || value != UINT64_MAX) {
+        return T_FAIL;
+    }
+    return T_OK;
+}
+
+static enum test_status test_wots_kat_duplicate_key(void)
+{
+    struct kat_case c = {0};
+    enum test_status status = T_FAIL;
+    if (kat_add(&c, "a = 1\n") == 0 && kat_add(&c, "a = 2\n") != 0) {
+        status = T_OK;
+    }
+    kat_clear(&c);
+    return status;
+}
+
+static int kat_add_field(struct kat_case *c, const char *name, const char *value)
+{
+    char line[128];
+    (void)snprintf(line, sizeof line, "%s = %s\n", name, value);
+    return kat_add(c, line);
+}
+
+static enum test_status test_wots_kat_unused_field(void)
+{
+    static const char digits[] = "0123456789abcdef";
+    struct kat_case c = {0};
+    uint8_t zero[N] = {0};
+    uint8_t out[N];
+    char zeros[(2 * N) + 1];
+    char output[(2 * N) + 1];
+    enum test_status status = T_ERROR;
+    shrincs_wots_c_f(out, zero, 0, 0, 0, 0, zero);
+    memset(zeros, '0', 2 * N);
+    zeros[2 * N] = '\0';
+    for (size_t i = 0; i < N; i++) {
+        output[2 * i] = digits[out[i] >> 4];
+        output[(2 * i) + 1] = digits[out[i] & 15];
+    }
+    output[2 * N] = '\0';
+    if (kat_add_field(&c, "function", "F") || kat_add_field(&c, "pk_seed", zeros) ||
+        kat_add_field(&c, "height", "0") || kat_add_field(&c, "index", "0") ||
+        kat_add_field(&c, "chain_index", "0") || kat_add_field(&c, "hash_index", "0") ||
+        kat_add_field(&c, "M_1", zeros) || kat_add_field(&c, "output", output)) {
+        kat_clear(&c);
+        return T_ERROR;
+    }
+    if (kat_check(&c) == KAT_AGREES && kat_add_field(&c, "extra", "1") == 0) {
+        status = kat_check(&c) == KAT_MISMATCH ? T_OK : T_FAIL;
+    }
+    kat_clear(&c);
+    return status;
+}
+
+static enum test_status test_wots_kat_unreadable(void)
+{
+    int agree = 0;
+    int absent = 0;
+    /* A directory opens for reading but every read fails; an empty file holds no case. */
+    if (run_wots_kat(".", &agree, &absent) == 0) {
+        return T_FAIL;
+    }
+    if (run_wots_kat("/dev/null", &agree, &absent) == 0) {
+        return T_FAIL;
+    }
+    return T_OK;
+}
+
 int run_wots_tests(void)
 {
     int failures = 0;
@@ -737,5 +846,9 @@ int run_wots_tests(void)
     RUN(test_wots_tamper_pk_seed);
     RUN(test_wots_wrong_index);
     RUN(test_wots_wrong_height);
+    RUN(test_wots_kat_number_overflow);
+    RUN(test_wots_kat_duplicate_key);
+    RUN(test_wots_kat_unused_field);
+    RUN(test_wots_kat_unreadable);
     return failures;
 }
