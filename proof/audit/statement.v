@@ -5,7 +5,8 @@
  *)
 
 From Shrincs Require Import contracts.
-From Shrincs Require Import games schemes theorem.
+From Shrincs Require Import games schemes.
+From Shrincs Require theorem.
 From Shrincs.internal.vst.support Require Import base.
 From Shrincs.internal.vst Require Import link.
 From Shrincs.internal.vst.sha256 Require Import vsu.
@@ -28,7 +29,7 @@ Import GRing.Theory Num.Theory Order.POrderTheory.
 Close Scope package_scope.
 Close Scope sep_scope.
 
-Check (shrincs_correct_and_secure :
+Check (Shrincs.theorem.shrincs_correct_and_secure :
   (forall (message_digest : Bytes 32) (sk_seed pk_seed : Bytes 16)
           (node_height : UInt8) (node_index : UInt64)
           (tree_balanced : bool) (tree_depth : UInt8)
@@ -73,5 +74,5 @@ Check (shrincs_correct_and_secure :
       + AdvOf (PRF_game shrincs_khf_prf wots_c_chain_count)
           (A ∘ R_prf P (bytes 16) shrincs_prf (dBytes 16) false)%sep)).
 
-Check (sha256_c_correct :
+Check (Shrincs.theorem.sha256_c_correct :
   @VSU NullExtension.Espec nil nil sha256_QP (Hash.spec_sha256 :: nil) emp).
