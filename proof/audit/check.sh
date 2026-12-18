@@ -65,7 +65,10 @@ TRACKED=$1
 # audit's own two queries, plus the Clight programs it generates from the C.
 # Those are exactly the .v files of this directory, and they are what the
 # gates read.
-mapfile -t sources < <(find . -name '*.v' -not -path "./$AUDIT/*" | sort)
+sources=()
+while IFS= read -r source_file; do
+  sources+=("$source_file")
+done < <(find . -name '*.v' -not -path "./$AUDIT/*" | sort)
 [ "${#sources[@]}" -gt 0 ] || fail "sources" "no source found (run through dune build @proof/audit)"
 
 # ---- gate 0: built and reviewed -------------------------------------------
@@ -104,7 +107,8 @@ $hits"
 # ---- gate 2: no declared assumptions --------------------------------------
 # Scan complete commands after removing nested comments and strings.
 # Attributes and declaration modifiers can span lines.
-# Variable and Context declarations are exempt, including section binders.
+# Variable, Variables and Context are exempt only inside a Section, where they
+# are discharged at End. Anywhere else they are rejected, as is Set Warnings.
 if ! hits=$(awk -f "$AUDIT/declarations.awk" "${sources[@]}"); then
   fail "gate 2" "$hits"
 fi
@@ -163,7 +167,10 @@ fi
 # ---- gate 6: public definition imports -------------------------------------
 # Every source at the top level is a public definition file, except
 # theorem.v, which composes the internal results.
-mapfile -t public < <(find . -maxdepth 1 -name '*.v' -not -name theorem.v | sort)
+public=()
+while IFS= read -r public_file; do
+  public+=("$public_file")
+done < <(find . -maxdepth 1 -name '*.v' -not -name theorem.v | sort)
 [ "${#public[@]}" -gt 0 ] || fail "gate 6" "no public definition file found"
 if ! hits=$(awk -v forbid_internal=1 -f "$AUDIT/declarations.awk" "${public[@]}"); then
   fail "gate 6" "$hits"

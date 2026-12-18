@@ -1,8 +1,17 @@
 # Rocq commands end at a dot followed by whitespace, a comment, or EOF.
 # Comments nest. Quotes inside strings are escaped by doubling them.
 function reject(message) {
-  print FILENAME ":" command_line ": " message
+  print current_file ":" command_line ": " message
   failed = 1
+}
+
+# End-of-file checks for the file that was just read. Called when the next
+# file starts and from END, so it does not rely on gawk's ENDFILE.
+function end_of_file() {
+  if (comment_string) reject("unclosed string in comment")
+  if (comment_depth) reject("unclosed comment")
+  if (in_string) reject("unclosed string")
+  if (command ~ /[^[:space:]]/) reject("unfinished Rocq command")
 }
 
 function imports_internal_module(text,    prefix, modules, module_count, module_index) {
@@ -18,6 +27,11 @@ function imports_internal_module(text,    prefix, modules, module_count, module_
   module_count = split(text, modules, " ")
   for (module_index = 1; module_index <= module_count; module_index++) {
     if (prefix modules[module_index] ~ /^Shrincs[.]internal([.]|$)/) return 1
+    # Rocq resolves `From Shrincs Require` names as suffixes, so a path that
+    # omits the word internal can still reach an internal module. Only the
+    # public modules may be imported this way.
+    if (prefix == "Shrincs." &&
+        modules[module_index] !~ /^(spec|sha256|contracts|games|schemes|clight)([.]|$)/) return 1
   }
   return 0
 }
@@ -43,13 +57,24 @@ function declaration(    text, depth, attribute_index, character) {
     else sub(/^[A-Za-z]+ +/, "", text)
   }
 
+  if (text ~ /^Set Warnings/) reject("Set Warnings is not allowed: " text)
+  if (text ~ /^Section /) scope[++scope_depth] = "S"
+  else if (text ~ /^Module / && text !~ /:=/) scope[++scope_depth] = "M"
+  else if (text ~ /^End / && scope_depth > 0) scope_depth--
+  else if (text ~ /^(Variables?|Context)([^A-Za-z0-9_']|$)/ && scope[scope_depth] != "S")
+    reject("assumption declared outside a Section: " text)
+
   if (forbid_internal && imports_internal_module(text))
     reject("internal import in public definition: " text)
   if (text !~ /^(Axioms?|Conjectures?|Parameters?|Hypothesis|Hypotheses) /) return
   reject("assumption declared: " text)
 }
 
+NR > 1 && FNR == 1 { end_of_file() }
+
 FNR == 1 {
+  current_file = FILENAME
+  scope_depth = 0
   command = ""
   command_line = 1
   comment_depth = 0
@@ -89,11 +114,7 @@ FNR == 1 {
   }
 }
 
-ENDFILE {
-  if (comment_string) reject("unclosed string in comment")
-  if (comment_depth) reject("unclosed comment")
-  if (in_string) reject("unclosed string")
-  if (command ~ /[^[:space:]]/) reject("unfinished Rocq command")
+END {
+  if (NR > 0) end_of_file()
+  exit failed ? 1 : 0
 }
-
-END { exit failed ? 1 : 0 }
