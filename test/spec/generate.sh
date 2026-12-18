@@ -16,3 +16,11 @@ if [ "$case_count" -ne "$#" ]; then
   printf 'Specification target count mismatch: %s cases for %s declared targets\n' "$case_count" "$#" >&2
   exit 1
 fi
+
+expected_names=$(for target in "$@"; do basename "$target"; done | sort)
+generated_names=$(for ((n = 1; n <= case_count; n++)); do printf 'case_%03d.v\n' "$n"; done | sort)
+
+if [ "$expected_names" != "$generated_names" ]; then
+  printf 'Specification target name mismatch: generated case files differ from the declared targets\n' >&2
+  exit 1
+fi

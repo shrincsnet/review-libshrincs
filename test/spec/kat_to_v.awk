@@ -97,8 +97,11 @@ function statement(    f, output, parts) {
   fail("unknown function " f)
 }
 
-function emit(    file, name) {
-  if (!("function" in field)) return
+function emit(    file, name, key, size) {
+  size = 0
+  for (key in field) size++
+  if (size == 0) return
+  if (!("function" in field)) fail("case has no field function")
   cases++
   name = sprintf("case_%03d", cases)
   file = out "/" name ".v"
@@ -119,7 +122,7 @@ function emit(    file, name) {
 BEGIN { if (out == "") { print "kat_to_v.awk: pass -v out=DIRECTORY" > "/dev/stderr"; failed = 1; exit 1 } }
 
 /^#/ { next }
-/^[[:space:]]*$/ { emit(); next }
+/^\r?$/ { emit(); next }
 {
   separator = index($0, " = ")
   if (!separator) fail("not a 'name = value' line: " $0)
