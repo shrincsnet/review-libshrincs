@@ -7,6 +7,7 @@
 #include "common.h"
 #include "sha256.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,9 @@ static enum test_status test_sha256_abc(void)
 
 /* ---------- NIST CAVS .rsp parser ---------- */
 
+/* Upper bound on a single message length accepted from a vector file. */
+#define SHA256_CAVS_MAX_BYTES ((unsigned long)1 << 24)
+
 static int hex_nibble(unsigned char c)
 {
     if (c >= '0' && c <= '9') {
@@ -55,8 +59,12 @@ static int hex_decode(const char *src, uint8_t *dst, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
         int hi = hex_nibble((unsigned char)src[2 * i]);
+        if (hi < 0) {
+            return -1;
+        }
+        /* src[2 * i] is not NUL here, so src[2 * i + 1] is in bounds. */
         int lo = hex_nibble((unsigned char)src[(2 * i) + 1]);
-        if (hi < 0 || lo < 0) {
+        if (lo < 0) {
             return -1;
         }
         dst[i] = (uint8_t)((hi << 4) | lo);
@@ -92,8 +100,18 @@ static int run_sha256_cavs(const char *path, int *out)
         }
         if (strncmp(line, "Len = ", 6) == 0) {
             char *end = NULL;
+            if (line[6] < '0' || line[6] > '9') {
+                rc = -1;
+                break;
+            }
+            errno = 0;
             unsigned long bits = strtoul(line + 6, &end, 10);
-            if (end == line + 6 || (*end != '\0' && *end != '\n' && *end != '\r')) {
+            if (errno == ERANGE || end == line + 6 ||
+                (*end != '\0' && *end != '\n' && *end != '\r')) {
+                rc = -1;
+                break;
+            }
+            if (bits % 8 != 0 || bits / 8 > SHA256_CAVS_MAX_BYTES) {
                 rc = -1;
                 break;
             }
@@ -137,12 +155,49 @@ static int run_sha256_cavs(const char *path, int *out)
     return rc;
 }
 
+/* Malformed vector files must make the runner fail cleanly, not allocate
+   wildly or read out of bounds. */
+static enum test_status test_sha256_cavs_malformed(void)
+{
+    static const char *const cases[] = {
+        "Len = 99999999999999999999999999\nMsg = 00\n",
+        "Len = -8\nMsg = 00\n",
+        "Len = 7\nMsg = 00\n",
+        "Len = 4294967288\nMsg = 00\n",
+        "Len = 16\nMsg = 00",
+        "Len = 0\nMD = e3b0c44298fc1c149afbf4c8996fb924",
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char path[] = "/tmp/shrincs_cavs_XXXXXX";
+        int fd = mkstemp(path);
+        if (fd < 0) {
+            return T_FAIL;
+        }
+        FILE *f = fdopen(fd, "w");
+        if (!f) {
+            (void)remove(path);
+            return T_FAIL;
+        }
+        (void)fputs(cases[i], f);
+        (void)fclose(f);
+
+        int n = 0;
+        int rc = run_sha256_cavs(path, &n);
+        (void)remove(path);
+        if (rc != -1) {
+            return T_FAIL;
+        }
+    }
+    return T_OK;
+}
+
 int run_sha256_tests(void)
 {
     int failures = 0;
     (void)printf("sha256\n");
     RUN(test_sha256_empty);
     RUN(test_sha256_abc);
+    RUN(test_sha256_cavs_malformed);
 
     static const struct {
         const char *name;
