@@ -7,7 +7,9 @@
 /* Test harness for libshrincs.
 
    Runs SHA-256 KATs (including NIST CAVS vectors from test/sha256/vectors/), the WOTS+C
-   reference vectors of test/spec/vectors/ and WOTS+C self-consistency and tamper checks.
+   reference known-answer vectors of test/spec/vectors/ (a cross-check against the reference
+   implementation shrincs.py, which generated them; running them needs no Python) and WOTS+C
+   self-consistency and tamper checks.
    Correctness rests on the VST proof, built with dune build @proof/prove. These tests guard
    the compiled binary against regressions and feed realistic inputs to the sanitizers and
    ctgrind.
