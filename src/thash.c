@@ -43,7 +43,9 @@ void shrincs_adrs_pack(uint8_t addr[SHRINCS_THASH_ADDR_BYTES],
     addr[21] = (uint8_t)(word3);
 }
 
-/* The preimage pk_seed(16) || zeros(48) || addr(22) || msg(msglen). Enum
+/* The preimage pk_seed(16) || zeros(48) || addr(22) || msg(msglen). The pad,
+   address and message start at bytes 16, 64 and 86 (the 48 is the padding
+   length, not the address offset); 598 is the total buffer size. Enum
    constants, so each offset is one integer constant in a pointer sum. */
 enum {
     THASH_AT_PAD = SHRINCS_THASH_OUT_BYTES,                  /* 16 */
