@@ -18,9 +18,9 @@
 
 import argparse
 import hashlib
-import importlib.util
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 PINNED_COMMIT = "86cfca6ddcf79da87cd9a6d0ddc388cf43176b95"
@@ -43,12 +43,13 @@ def load_reference(repository):
         sys.exit(f"{repository} is at {head}, but the vectors are pinned to {PINNED_COMMIT}")
     if git(repository, "status", "--porcelain", "--", REFERENCE):
         sys.exit(f"{repository}/{REFERENCE} differs from the pinned commit")
-    path = Path(repository) / REFERENCE
-    spec = importlib.util.spec_from_file_location("shrincs", path)
-    if spec is None or spec.loader is None:
-        sys.exit(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Read the source from the pinned commit and run it in memory. Importing
+    # the working-tree file would let CPython run a stale impl/__pycache__
+    # bytecode file instead of the pinned source.
+    source = git(repository, "show", f"{PINNED_COMMIT}:{REFERENCE}")
+    module = types.ModuleType("shrincs")
+    sys.modules["shrincs"] = module
+    exec(compile(source, f"{PINNED_COMMIT}:{REFERENCE}", "exec"), module.__dict__)
     return module
 
 
