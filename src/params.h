@@ -17,9 +17,16 @@
 #define WOTS_C_CHAIN_BITS   4
 #define WOTS_C_CHAIN_COUNT  32    /* ceildiv(128, WOTS_C_CHAIN_BITS) */
 #define WOTS_C_CHAIN_MAX    15    /* 2**WOTS_C_CHAIN_BITS - 1: the index of a chain tip */
-#define WOTS_C_CONSTANT_SUM 240   /* ceildiv(WOTS_C_CHAIN_COUNT * WOTS_C_CHAIN_MAX, 2) */
+#define WOTS_C_CONSTANT_SUM 240   /* ceildiv(WOTS_C_CHAIN_COUNT * WOTS_C_CHAIN_MAX, 2), checked below */
 #define COUNTER_BYTES       2     /* 16-bit grinding counter */
 #define COUNTER_COUNT       65536 /* 2**16: grinding tries range(2**16) */
+
+/* Tie the literals above to the chain width, so changing one without the others fails to build. */
+_Static_assert(WOTS_C_CHAIN_COUNT == (128 + WOTS_C_CHAIN_BITS - 1) / WOTS_C_CHAIN_BITS,
+               "chain count is ceildiv(128, chain bits)");
+_Static_assert(WOTS_C_CHAIN_MAX == (1 << WOTS_C_CHAIN_BITS) - 1, "chain max is 2**chain bits - 1");
+_Static_assert(WOTS_C_CONSTANT_SUM == (WOTS_C_CHAIN_COUNT * WOTS_C_CHAIN_MAX + 1) / 2,
+               "constant sum is ceildiv(chain count * chain max, 2)");
 
 /* ADRS type flags. */
 #define SF_WOTS_C_HASH  16
