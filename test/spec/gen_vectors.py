@@ -178,6 +178,14 @@ def generate(s):
         w.case("wots_c_pubkey_from_sig",
                [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
                None)
+        # A rejected counter other than 0, so a recovery that only gates on counter 0 is caught.
+        miss = next(c for c in range(1, 2**16)
+                    if s.wots_c_map_digest(pk_seed, digest, height, index, c) is None)
+        bad = miss.to_bytes(2) + signature[2:]
+        assert s.wots_c_pubkey_from_sig(bad, digest, pk_seed, height, index) is None
+        w.case("wots_c_pubkey_from_sig",
+               [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
+               None)
 
     return w
 
