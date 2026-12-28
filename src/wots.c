@@ -37,6 +37,9 @@ _Static_assert(SHRINCS_WOTS_PK_SEED_BYTES == N, "pk_seed == n");
 _Static_assert(SHRINCS_THASH_OUT_BYTES == N, "one hash length across the scheme");
 _Static_assert(SHRINCS_WOTS_SIG_BYTES == COUNTER_BYTES + WOTS_C_CHAINS_SIZE, "sig == counter + chain_count*n");
 _Static_assert(WOTS_C_CHAINS_SIZE <= SHRINCS_THASH_MAX_MSG, "T_sf's message fits the tweakable hash");
+/* base_2b below splits each hash byte into two nibbles, so it only fits 4-bit digits. */
+_Static_assert(WOTS_C_CHAIN_BITS == 4, "base_2b splits bytes into 4-bit digits");
+_Static_assert(WOTS_C_CHAIN_COUNT == 2 * N, "two nibble digits per hash byte");
 
 /* T_sf(pk_seed, WotsCPk(node_height, node_index), M_l): the public-key
    compression, the tweakable hash over the WOTS_C_CHAIN_COUNT chain tips. */
