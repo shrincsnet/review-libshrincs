@@ -73,6 +73,13 @@ static int kat_add(struct kat_case *c, const char *line)
         free(value_copy);
         return -1;
     }
+    for (int i = 0; i < c->count; i++) {
+        if (strcmp(c->name[i], name_copy) == 0) {
+            free(name_copy);
+            free(value_copy);
+            return -1;
+        }
+    }
     c->name[c->count] = name_copy;
     c->value[c->count] = value_copy;
     c->count++;
@@ -710,6 +717,43 @@ static enum test_status test_wots_wrong_height(void)
     return tampered(TAMPER_NODE_HEIGHT);
 }
 
+/* The parser must refuse malformed vector input rather than read past it or fall back on
+   stale or missing data. */
+static enum test_status test_wots_kat_rejects_malformed(void)
+{
+    uint8_t out[2];
+    int bad = 0;
+    bad |= kat_hex("00f", out, 2) == 0;     /* truncated, odd length */
+    bad |= kat_hex("00", out, 2) == 0;      /* too short */
+    bad |= kat_hex("00ff00", out, 2) == 0;  /* trailing characters */
+    bad |= kat_hex("zz00", out, 2) == 0;    /* not hex */
+    bad |= kat_hex(NULL, out, 2) == 0;      /* absent field */
+
+    struct kat_case c = {0};
+    if (kat_add(&c, "a = 1\n") != 0) {
+        kat_clear(&c);
+        return T_ERROR;
+    }
+    bad |= kat_add(&c, "a = 2\n") == 0;           /* duplicate field */
+    bad |= kat_add(&c, "no separator\n") == 0;    /* line of another shape */
+    kat_clear(&c);
+
+    /* A stanza that names a function but lacks its arguments is a mismatch. */
+    if (kat_add(&c, "function = F\n") != 0) {
+        kat_clear(&c);
+        return T_ERROR;
+    }
+    bad |= kat_check(&c) != KAT_MISMATCH;
+    kat_clear(&c);
+
+    /* A vector file that cannot be opened is an error, not a skip. */
+    int agree = 0;
+    int absent = 0;
+    bad |= run_wots_kat("test/wots/no_such_vectors.kat", &agree, &absent) == 0;
+
+    return bad ? T_FAIL : T_OK;
+}
+
 int run_wots_tests(void)
 {
     int failures = 0;
@@ -737,5 +781,6 @@ int run_wots_tests(void)
     RUN(test_wots_tamper_pk_seed);
     RUN(test_wots_wrong_index);
     RUN(test_wots_wrong_height);
+    RUN(test_wots_kat_rejects_malformed);
     return failures;
 }
