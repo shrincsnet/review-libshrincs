@@ -643,7 +643,15 @@ static enum test_status test_wots_sign_twice(void)
    Each test signs honestly, changes one input of the verifier, and requires that the public
    key no longer verifies. */
 
-enum tamper { TAMPER_CHAIN, TAMPER_COUNTER, TAMPER_MESSAGE, TAMPER_PK_SEED, TAMPER_NODE_INDEX, TAMPER_NODE_HEIGHT };
+enum tamper {
+    TAMPER_CHAIN,
+    TAMPER_COUNTER,
+    TAMPER_COUNTER_HIGH,
+    TAMPER_MESSAGE,
+    TAMPER_PK_SEED,
+    TAMPER_NODE_INDEX,
+    TAMPER_NODE_HEIGHT
+};
 
 static enum test_status tampered(enum tamper what)
 {
@@ -663,6 +671,9 @@ static enum test_status tampered(enum tamper what)
             break;
         case TAMPER_COUNTER:
             signature[1] ^= 0x01; /* the grinding counter is the first two bytes */
+            break;
+        case TAMPER_COUNTER_HIGH:
+            signature[0] ^= 0x01; /* the high counter byte: the counter moves by 256 */
             break;
         case TAMPER_MESSAGE:
             in.message_digest[0] ^= 0x01;
@@ -688,6 +699,11 @@ static enum test_status test_wots_tamper_sig(void)
 static enum test_status test_wots_tamper_counter(void)
 {
     return tampered(TAMPER_COUNTER);
+}
+
+static enum test_status test_wots_tamper_counter_high(void)
+{
+    return tampered(TAMPER_COUNTER_HIGH);
 }
 
 static enum test_status test_wots_tamper_msg(void)
@@ -734,6 +750,7 @@ int run_wots_tests(void)
     RUN(test_wots_tamper_msg);
     RUN(test_wots_tamper_sig);
     RUN(test_wots_tamper_counter);
+    RUN(test_wots_tamper_counter_high);
     RUN(test_wots_tamper_pk_seed);
     RUN(test_wots_wrong_index);
     RUN(test_wots_wrong_height);
