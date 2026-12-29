@@ -1,7 +1,7 @@
 # Review evidence bundle
 
-Source: `SHRINCS/libshrincs` · Pinned commit: `e33b4a62a686` · Generated: `2026-12-29T07:06:02.654Z`
+Source: `SHRINCS/libshrincs` · Pinned commit: `e33b4a62a686` · Generated: `2026-12-29T18:56:37.625Z`
 
 | Proposal | Changes | Evidence | Reproduction | Validation |
 | --- | --- | --- | --- | --- |
-| Add SHA-256 test that exercises the high 32 bits of the message length | [changes](<./sha256-length-high-half-test/changes.md>) | [evidence](<./sha256-length-high-half-test/evidence.md>) | [reproduction](<./sha256-length-high-half-test/reproduction.md>) | [validation](<./sha256-length-high-half-test/validation.md>) |
+| Add nonzero-counter boundary and valid FXMSS leaf vectors to wots_c.kat | [changes](<./wots-c-kat-boundary-counter-vectors/changes.md>) | [evidence](<./wots-c-kat-boundary-counter-vectors/evidence.md>) | [reproduction](<./wots-c-kat-boundary-counter-vectors/reproduction.md>) | [validation](<./wots-c-kat-boundary-counter-vectors/validation.md>) |
