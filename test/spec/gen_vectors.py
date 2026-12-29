@@ -104,6 +104,8 @@ def render_output(value):
 LEAVES = [
     ("low", 0, 0, False, 0),
     ("high", 255, 2**64 - 1, True, 255),
+    # A position a real tree can reach: height < 255, index < 2**32, depth 1..32.
+    ("mid", 3, 2**32 - 1, True, 17),
 ]
 
 
@@ -178,6 +180,23 @@ def generate(s):
         w.case("wots_c_pubkey_from_sig",
                [("signature", bad), ("message_digest", digest), ("pk_seed", pk_seed)] + anchor,
                None)
+
+        # Counters whose nibble sum sits right next to the target 240 must be
+        # rejected too, not only the counter 0 found above.
+        for target_sum in (239, 241):
+            near = next(c for c in range(2**16)
+                        if sum(s.base_2b(s.H_grind(pk_seed, s.WotsCGrind(height, index), digest, c),
+                                         4, 32)) == target_sum)
+            assert s.wots_c_map_digest(pk_seed, digest, height, index, near) is None
+            w.case("wots_c_map_digest",
+                   [("pk_seed", pk_seed), ("message_digest", digest)] + anchor + [("counter", near)],
+                   None)
+            near_sig = near.to_bytes(2) + signature[2:]
+            assert s.wots_c_pubkey_from_sig(near_sig, digest, pk_seed, height, index) is None
+            w.case("wots_c_pubkey_from_sig",
+                   [("signature", near_sig), ("message_digest", digest), ("pk_seed", pk_seed)]
+                   + anchor,
+                   None)
 
     return w
 
